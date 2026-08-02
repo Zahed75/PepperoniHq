@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="pos_secret_hq.PaymentScreenPaymentLines" t-inherit="point_of_sale.PaymentScreenPaymentLines" t-inherit-mode="extension">
+        <!-- Selected payment line: show reference under the method name. -->
+        <xpath expr="(//div[hasclass('payment-infos')])[1]" position="inside">
+            <span t-if="line.reference_number" class="reference-number small text-muted d-block w-100" style="margin-top: -0.5rem;" t-esc="line.reference_number"/>
+        </xpath>
+        <!-- Unselected payment line: show reference under the method name. -->
+        <xpath expr="(//div[hasclass('payment-infos')])[2]" position="inside">
+            <span t-if="line.reference_number" class="reference-number small text-muted d-block w-100" style="margin-top: -0.5rem;" t-esc="line.reference_number"/>
+        </xpath>
+    </t>
+
+</templates>

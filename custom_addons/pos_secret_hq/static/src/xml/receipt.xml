@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="pos_secret_hq.OrderReceiptReference" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <!-- Show reference number next to non-cash payment lines on the receipt. -->
+        <xpath expr="//div[hasclass('paymentlines')]" position="replace">
+            <div class="paymentlines text-start pt-1" t-foreach="paymentLines" t-as="line" t-key="line_index">
+                <div class="d-flex justify-content-between">
+                    <span><t t-esc="line.payment_method_id.name"/></span>
+                    <span t-out="formatCurrency(line.getAmount())" class="font-monospace"/>
+                </div>
+                <div t-if="line.reference_number" class="reference-line small text-muted" style="font-size: 85%;">
+                    Ref: <t t-esc="line.reference_number"/>
+                </div>
+            </div>
+        </xpath>
+    </t>
+
+</templates>

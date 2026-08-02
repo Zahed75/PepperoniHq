@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pos_order_tree_reference" model="ir.ui.view">
+        <field name="name">pos.order.tree.reference</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_tree"/>
+        <field name="arch" type="xml">
+            <field name="amount_total" position="after">
+                <field name="payment_reference_numbers" optional="show"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_pos_pos_form_reference" model="ir.ui.view">
+        <field name="name">pos.order.form.reference</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <field name="amount_total" position="after">
+                <field name="payment_reference_numbers" readonly="1"/>
+            </field>
+        </field>
+    </record>
+</odoo>

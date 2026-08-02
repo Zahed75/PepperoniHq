@@ -1,0 +1,21 @@
+.pos-receipt {
+    max-width: 302px; // 80mm thermal paper at ~96dpi
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    overflow-wrap: anywhere;
+
+    .reference-line {
+        overflow-wrap: anywhere;
+    }
+}
+
+@media print {
+    .render-container .pos-receipt {
+        width: 302px !important; // 80mm
+        max-width: 302px !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        font-size: 14px !important;
+    }
+}
