@@ -2,11 +2,6 @@ from odoo import api, fields, models
 from .purchase_order import _find_company_from_partner
 
 
-def _find_company_from_partner_so(env, partner):
-    """Return the res.company whose partner is the given partner or its ancestor."""
-    return _find_company_from_partner(env, partner)
-
-
 class SaleOrder(models.Model):
     _inherit = "sale.order"
 
