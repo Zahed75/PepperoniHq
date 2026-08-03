@@ -15,11 +15,21 @@ class SaleOrder(models.Model):
     def _compute_is_intercompany(self):
         for order in self:
             partner = order.partner_id
+            order.is_intercompany = False
+            if not partner or not order.company_id:
+                continue
             customer_company = self.env["res.company"].search(
-                [("partner_id", "=", partner.id)], limit=1
+                ["|",
+                    ("partner_id", "=", partner.id),
+                    ("partner_id", "in", partner.commercial_partner_id.child_ids.ids),
+                ],
+                limit=1,
             )
+            if not customer_company:
+                customer_company = self.env["res.company"].search(
+                    [("partner_id", "=", partner.commercial_partner_id.id)],
+                    limit=1,
+                )
             order.is_intercompany = bool(
-                customer_company
-                and order.company_id
-                and customer_company != order.company_id
+                customer_company and customer_company != order.company_id
             )

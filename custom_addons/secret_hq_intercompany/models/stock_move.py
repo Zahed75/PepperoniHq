@@ -17,12 +17,25 @@ class StockMove(models.Model):
 
     def _get_purchase_vendor_company(self, purchase):
         """Return the res.company whose partner is the PO vendor."""
-        return self.env["res.company"].search(
-            [("partner_id", "=", purchase.partner_id.id)], limit=1
+        partner = purchase.partner_id
+        if not partner:
+            return self.env["res.company"]
+        company = self.env["res.company"].search(
+            [("partner_id", "=", partner.id)], limit=1
         )
+        if not company:
+            company = self.env["res.company"].search(
+                [("partner_id", "=", partner.commercial_partner_id.id)], limit=1
+            )
+        if not company and partner.commercial_partner_id.child_ids:
+            company = self.env["res.company"].search(
+                [("partner_id", "in", partner.commercial_partner_id.child_ids.ids)],
+                limit=1,
+            )
+        return company
 
     def _reprice_intercompany_purchase_lines(self):
-        """Update inter-company PO line prices to the vendor's current cost."""
+        """Update inter-company PO line prices and stock move prices to the vendor's current cost."""
         for move in self:
             purchase_line = move.purchase_line_id
             if not purchase_line or not purchase_line.order_id.is_intercompany or not move.product_id:
@@ -39,14 +52,21 @@ class StockMove(models.Model):
             po_line_uom = purchase_line.product_uom_id or move.product_id.uom_id
             expected_price = move.product_id.uom_id._compute_price(vendor_cost, po_line_uom)
 
-            if float_compare(purchase_line.price_unit, expected_price, precision_rounding=purchase.currency_id.rounding) == 0:
-                continue
+            if float_compare(purchase_line.price_unit, expected_price, precision_rounding=purchase.currency_id.rounding) != 0:
+                # Bypass the manual-edit guard so the system can always refresh the price.
+                purchase_line.with_context(force_intercompany_price=True).write({
+                    "price_unit": expected_price,
+                    "technical_price_unit": expected_price,
+                })
 
-            # Bypass the manual-edit guard so the system can always refresh the price.
-            purchase_line.with_context(force_intercompany_price=True).write({
-                "price_unit": expected_price,
-                "technical_price_unit": expected_price,
-            })
+            # Ensure the stock move is valued at the latest PO line price. For FIFO/AVCO
+            # products Odoo uses the move's price_unit at validation time, so we must keep
+            # it in sync with the PO line.
+            move_price_in_product_uom = purchase_line.product_uom_id._compute_price(
+                purchase_line.price_unit, move.product_id.uom_id
+            )
+            if float_compare(move.price_unit, move_price_in_product_uom, precision_rounding=move.company_id.currency_id.rounding) != 0:
+                move.price_unit = move_price_in_product_uom
 
     def _sync_intercompany_standard_price(self):
         """Propagate the vendor's cost into the receiving company's product cost.

@@ -15,7 +15,7 @@
 
             <!-- Lock unit price on inter-company lines. -->
             <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="attributes">
-                <attribute name="readonly">parent.is_intercompany</attribute>
+                <attribute name="readonly">order_id.is_intercompany</attribute>
             </xpath>
             <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="attributes">
                 <attribute name="readonly">parent.is_intercompany</attribute>
