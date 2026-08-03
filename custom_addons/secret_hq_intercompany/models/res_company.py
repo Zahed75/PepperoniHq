@@ -15,6 +15,12 @@ class ResCompany(models.Model):
         ),
     )
 
+    # Force the sync flag on by default so that validating a parent-company
+    # delivery automatically fills the matching outlet receipt with the same
+    # quantity (and lots). Without this, the outlet receipt is created with a
+    # zero done quantity and the user cannot validate it.
+    intercompany_sync_delivery_receipt = fields.Boolean(default=True)
+
     @api.model
     def _find_company_from_partner(self, partner_id):
         """Return the company represented by the given partner.

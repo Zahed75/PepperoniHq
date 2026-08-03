@@ -1,6 +1,6 @@
 {
     "name": "Secret HQ Inter-Company Cost Transfer",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "author": "Syscomatic",
     "category": "Inventory/Purchase",
     "summary": "Transfer stock between group companies at cost price. Locks PO and SO unit prices to the seller's product cost for inter-company transactions.",
