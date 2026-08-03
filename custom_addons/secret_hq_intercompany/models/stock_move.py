@@ -1,5 +1,6 @@
 from odoo import models
 from odoo.tools.float_utils import float_compare
+from .purchase_order import _find_company_from_partner
 
 
 class StockMove(models.Model):
@@ -17,22 +18,7 @@ class StockMove(models.Model):
 
     def _get_purchase_vendor_company(self, purchase):
         """Return the res.company whose partner is the PO vendor."""
-        partner = purchase.partner_id
-        if not partner:
-            return self.env["res.company"]
-        company = self.env["res.company"].search(
-            [("partner_id", "=", partner.id)], limit=1
-        )
-        if not company:
-            company = self.env["res.company"].search(
-                [("partner_id", "=", partner.commercial_partner_id.id)], limit=1
-            )
-        if not company and partner.commercial_partner_id.child_ids:
-            company = self.env["res.company"].search(
-                [("partner_id", "in", partner.commercial_partner_id.child_ids.ids)],
-                limit=1,
-            )
-        return company
+        return _find_company_from_partner(self.env, purchase.partner_id)
 
     def _reprice_intercompany_purchase_lines(self):
         """Update inter-company PO line prices and stock move prices to the vendor's current cost."""

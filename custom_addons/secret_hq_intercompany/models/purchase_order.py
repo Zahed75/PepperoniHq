@@ -1,6 +1,20 @@
 from odoo import api, fields, models
 
 
+def _find_company_from_partner(env, partner):
+    """Return the res.company whose partner is the given partner or its ancestor.
+
+    This mirrors the standard Odoo intercompany rule so that a vendor/contact
+    created under the company partner is still recognised as intercompany.
+    """
+    if not partner:
+        return env["res.company"]
+    company = env["res.company"].sudo().search(
+        [("partner_id", "parent_of", partner.id)], limit=1
+    )
+    return company
+
+
 class PurchaseOrder(models.Model):
     _inherit = "purchase.order"
 
@@ -18,20 +32,7 @@ class PurchaseOrder(models.Model):
             order.is_intercompany = False
             if not partner or not order.company_id:
                 continue
-            # Match the vendor partner or any contact under the company partner.
-            partner_company = self.env["res.company"].search(
-                ["|",
-                    ("partner_id", "=", partner.id),
-                    ("partner_id", "in", partner.commercial_partner_id.child_ids.ids),
-                ],
-                limit=1,
-            )
-            # Also try the inverse: the vendor's commercial partner is a company partner.
-            if not partner_company:
-                partner_company = self.env["res.company"].search(
-                    [("partner_id", "=", partner.commercial_partner_id.id)],
-                    limit=1,
-                )
+            partner_company = _find_company_from_partner(self.env, partner)
             order.is_intercompany = bool(
                 partner_company and partner_company != order.company_id
             )

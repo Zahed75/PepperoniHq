@@ -1,4 +1,10 @@
 from odoo import api, fields, models
+from .purchase_order import _find_company_from_partner
+
+
+def _find_company_from_partner_so(env, partner):
+    """Return the res.company whose partner is the given partner or its ancestor."""
+    return _find_company_from_partner(env, partner)
 
 
 class SaleOrder(models.Model):
@@ -18,18 +24,7 @@ class SaleOrder(models.Model):
             order.is_intercompany = False
             if not partner or not order.company_id:
                 continue
-            customer_company = self.env["res.company"].search(
-                ["|",
-                    ("partner_id", "=", partner.id),
-                    ("partner_id", "in", partner.commercial_partner_id.child_ids.ids),
-                ],
-                limit=1,
-            )
-            if not customer_company:
-                customer_company = self.env["res.company"].search(
-                    [("partner_id", "=", partner.commercial_partner_id.id)],
-                    limit=1,
-                )
+            customer_company = _find_company_from_partner(self.env, partner)
             order.is_intercompany = bool(
                 customer_company and customer_company != order.company_id
             )

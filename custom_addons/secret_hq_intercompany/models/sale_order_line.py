@@ -1,6 +1,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools.float_utils import float_compare
+from .purchase_order import _find_company_from_partner
 
 
 class SaleOrderLine(models.Model):
@@ -29,22 +30,7 @@ class SaleOrderLine(models.Model):
     def _get_customer_company(self):
         """Return the res.company whose partner is this SO's customer."""
         self.ensure_one()
-        partner = self.order_id.partner_id
-        if not partner:
-            return self.env["res.company"]
-        company = self.env["res.company"].search(
-            [("partner_id", "=", partner.id)], limit=1
-        )
-        if not company:
-            company = self.env["res.company"].search(
-                [("partner_id", "=", partner.commercial_partner_id.id)], limit=1
-            )
-        if not company and partner.commercial_partner_id.child_ids:
-            company = self.env["res.company"].search(
-                [("partner_id", "in", partner.commercial_partner_id.child_ids.ids)],
-                limit=1,
-            )
-        return company
+        return _find_company_from_partner(self.env, self.order_id.partner_id)
 
     def _get_product_cost(self, line):
         """Return the seller company's product cost in the SO line UoM."""
