@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="purchase_order_form_intercompany" model="ir.ui.view">
+        <field name="name">purchase.order.form.intercompany</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <field name="partner_id" position="after">
+                <field name="is_intercompany" invisible="1"/>
+                <div class="alert alert-info" role="alert" invisible="not is_intercompany">
+                    <strong>Inter-Company PO:</strong> Unit prices are locked to the vendor's product cost.
+                </div>
+            </field>
+
+            <!-- Lock unit price on inter-company lines. -->
+            <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="attributes">
+                <attribute name="readonly">qty_invoiced != 0 or parent.is_intercompany</attribute>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="attributes">
+                <attribute name="readonly">parent.is_intercompany</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="purchase_order_tree_intercompany" model="ir.ui.view">
+        <field name="name">purchase.order.tree.intercompany</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_tree"/>
+        <field name="arch" type="xml">
+            <field name="state" position="before">
+                <field name="is_intercompany" optional="show"/>
+            </field>
+        </field>
+    </record>
+
+</odoo>
