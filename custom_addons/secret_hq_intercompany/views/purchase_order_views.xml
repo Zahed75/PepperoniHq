@@ -13,12 +13,12 @@
                 </div>
             </field>
 
-            <!-- Lock unit price on inter-company lines. -->
+            <!-- Lock unit price on inter-company lines only. -->
             <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="attributes">
-                <attribute name="readonly">qty_invoiced != 0 or order_id.is_intercompany</attribute>
+                <attribute name="readonly">qty_invoiced != 0 or is_intercompany</attribute>
             </xpath>
             <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="attributes">
-                <attribute name="readonly">parent.is_intercompany</attribute>
+                <attribute name="readonly">qty_invoiced != 0 or is_intercompany</attribute>
             </xpath>
         </field>
     </record>

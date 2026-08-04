@@ -49,3 +49,8 @@ class PosPaymentMethod(models.Model):
             return self.journal_id.type == "cash"
         # Fallback for journal-less methods such as Customer Account or manual Cash.
         return "cash" in (self.name or "").lower()
+
+    @api.model
+    def _load_pos_data_fields(self, config):
+        fields = super()._load_pos_data_fields(config)
+        return fields + ["is_reference_required"]
