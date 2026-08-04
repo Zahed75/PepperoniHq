@@ -17,4 +17,5 @@ python -m odoo \
     --http-interface=127.0.0.1 \
     --http-port="$PORT" \
     --dev=xml \
+    --max-cron-threads=0 \
     "$@"
