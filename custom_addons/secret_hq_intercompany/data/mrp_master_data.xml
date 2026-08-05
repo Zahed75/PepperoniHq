@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+    <!-- Parent category for all food production / retail -->
+    <record id="category_food_beverages" model="product.category">
+        <field name="name">Food &amp; Beverages</field>
+    </record>
+
+    <!-- Manufacturing level categories -->
+    <record id="category_raw_materials" model="product.category">
+        <field name="name">Raw Materials</field>
+        <field name="parent_id" ref="category_food_beverages"/>
+    </record>
+
+    <record id="category_semi_finished_goods" model="product.category">
+        <field name="name">Semi-Finished Goods</field>
+        <field name="parent_id" ref="category_food_beverages"/>
+    </record>
+
+    <record id="category_finished_goods" model="product.category">
+        <field name="name">Finished Goods</field>
+        <field name="parent_id" ref="category_food_beverages"/>
+    </record>
+
+    <!-- Central-kitchen work centers (HQ only) -->
+    <record id="workcenter_bakery" model="mrp.workcenter">
+        <field name="name">Bakery Production</field>
+        <field name="code">WC-BAKERY</field>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="time_efficiency">100</field>
+        <field name="oee_target">100</field>
+        <field name="time_start">0.00</field>
+        <field name="time_stop">0.00</field>
+        <field name="costs_hour">0.00</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <record id="workcenter_icing" model="mrp.workcenter">
+        <field name="name">Icing &amp; Decoration</field>
+        <field name="code">WC-ICING</field>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="time_efficiency">100</field>
+        <field name="oee_target">100</field>
+        <field name="time_start">0.00</field>
+        <field name="time_stop">0.00</field>
+        <field name="costs_hour">0.00</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <record id="workcenter_hot" model="mrp.workcenter">
+        <field name="name">Hot Meal Production</field>
+        <field name="code">WC-HOT</field>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="time_efficiency">100</field>
+        <field name="oee_target">100</field>
+        <field name="time_start">0.00</field>
+        <field name="time_stop">0.00</field>
+        <field name="costs_hour">0.00</field>
+        <field name="active" eval="True"/>
+    </record>
+
+</odoo>
