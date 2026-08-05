@@ -1,2 +1,2 @@
 from . import models
-from .hooks import _post_init_setup_categories
+from .hooks import post_init_hook

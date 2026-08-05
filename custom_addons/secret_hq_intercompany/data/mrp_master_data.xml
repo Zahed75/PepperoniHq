@@ -22,6 +22,11 @@
         <field name="parent_id" ref="category_food_beverages"/>
     </record>
 
+    <record id="category_hot_meal" model="product.category">
+        <field name="name">Hot Meal</field>
+        <field name="parent_id" ref="category_food_beverages"/>
+    </record>
+
     <!-- Central-kitchen work centers (HQ only) -->
     <record id="workcenter_bakery" model="mrp.workcenter">
         <field name="name">Bakery Production</field>
