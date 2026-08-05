@@ -72,12 +72,12 @@ def _post_init_setup_categories(env):
 
         required = [income, expense, valuation]
         if not all(required):
-            _logger.warning(
-                "Skipping MRP category setup for company %s: missing required accounts (income=%s, expense=%s, valuation=%s).",
+            # Some companies (e.g. the demo "My Company") may not have a chart
+            # of accounts installed.  That is expected on SH dev databases; do
+            # not spam the build logs.
+            _logger.info(
+                "Skipping MRP category setup for company %s: no chart of accounts accounts available.",
                 company.name,
-                bool(income),
-                bool(expense),
-                bool(valuation),
             )
             continue
 

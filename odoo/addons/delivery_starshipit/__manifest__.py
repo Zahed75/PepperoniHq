@@ -3,7 +3,7 @@
     'name': "Starshipit Shipping",
     'description': """
 Send your shippings through Starshipit and track them online
-=======================================================
+============================================================
 
 Starshipit is the leading provider of integrated shipping and tracking solutions for growing e-commerce businesses.
 Seamlessly integrating with a large range of couriers and platforms,
