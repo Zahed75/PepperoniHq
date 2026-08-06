@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+    <!--
+        A single workcenter to let the user test manufacturing (MO + work orders)
+        before rolling out workcenters to other outlets. Created with
+        noupdate="1" so it survives later module upgrades.
+    -->
+    <record id="workcenter_main_production" model="mrp.workcenter">
+        <field name="name">Pepperoni Main Production</field>
+        <field name="code">PROD-01</field>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="time_start">0.00</field>
+        <field name="time_stop">0.00</field>
+        <field name="time_efficiency">100</field>
+        <field name="oee_target">100</field>
+        <field name="costs_hour">0.00</field>
+        <field name="active" eval="True"/>
+    </record>
+
+</odoo>

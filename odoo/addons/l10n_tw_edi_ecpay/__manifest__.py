@@ -7,9 +7,9 @@
     "category": "Accounting/Localizations/EDI",
     "summary": """E-invoicing using ECpay""",
     "description": """
-        Taiwan - E-invoicing
-        =====================
-        This module allows the user to send their invoices to the Ecpay system.
+Taiwan - E-invoicing
+=====================
+This module allows the user to send their invoices to the Ecpay system.
     """,
     "website": "https://www.odoo.com",
     'author': 'Odoo S.A.',

@@ -5,7 +5,7 @@
     'summary': "Import Lazada orders and sync deliveries",
     'description': """
 Import your Lazada orders in Odoo and synchronize deliveries
-===============================
+============================================================
 
 Key Features
 ------------

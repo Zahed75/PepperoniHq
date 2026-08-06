@@ -16,3 +16,8 @@ venv/
 odoo.conf
 filestore/
 sessions/
+
+# Local database backups / test dumps
+db-test/
+*.dump
+

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Add a horizontal group on account.move.line.company_id to the standard
+        Profit and Loss report so the parent company can see one column per
+        outlet (company) on the same report, without creating analytic plans.
+    -->
+
+    <record id="horizontal_group_company" model="account.report.horizontal.group">
+        <field name="name">Company</field>
+        <field name="rule_ids" eval="[
+            Command.create({'field_name': 'company_id', 'domain': '[]'}),
+        ]"/>
+    </record>
+
+    <record id="account_reports.profit_and_loss" model="account.report">
+        <field name="horizontal_group_ids" eval="[
+            Command.link(ref('secret_hq_intercompany.horizontal_group_company')),
+        ]"/>
+    </record>
+
+    <!-- Menu shortcut under Accounting > Reporting > Statement Reports -->
+    <menuitem
+        id="menu_secret_hq_profit_and_loss_by_company"
+        name="Profit and Loss by Outlet"
+        action="account_reports.action_account_report_pl"
+        parent="account.account_reports_legal_statements_menu"
+        sequence="5"
+        groups="account.group_account_readonly,account.group_account_basic"
+    />
+
+</odoo>
