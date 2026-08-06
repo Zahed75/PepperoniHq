@@ -850,3 +850,5 @@ def close_all() -> None:
         _Pool.close_all()
     if _Pool_readonly:
         _Pool_readonly.close_all()
+
+
