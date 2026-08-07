@@ -109,6 +109,81 @@ def _post_init_setup_categories(env):
         )
 
 
+def _find_or_create_department_workcenters(env):
+    """Return the three central-kitchen workcenters, creating them if missing.
+
+    We first look for the standard codes (WC-BAKERY / WC-ICING / WC-HOT).
+    If those are missing we fall back to name matching so that environments
+    which already had Bakery / Icing / Hot Meal workcenters keep working.
+    """
+    Workcenter = env["mrp.workcenter"].with_context(active_test=False)
+
+    hq_company = env.ref("base.main_company", raise_if_not_found=False)
+    if not hq_company:
+        return {}
+
+    defs = {
+        "bakery": {"code": "WC-BAKERY", "name": "Bakery Production", "alt": "Bakery"},
+        "icing": {"code": "WC-ICING", "name": "Icing & Decoration", "alt": "Icing"},
+        "hot": {"code": "WC-HOT", "name": "Hot Meal Production", "alt": "Hot Meal"},
+    }
+
+    result = {}
+    for key, info in defs.items():
+        wc = Workcenter.search([("code", "=", info["code"])], limit=1)
+        if not wc:
+            wc = Workcenter.search([("name", "ilike", info["name"])], limit=1)
+        if not wc:
+            wc = Workcenter.search([("name", "ilike", info["alt"])], limit=1)
+        if not wc:
+            wc = Workcenter.create({
+                "name": info["name"],
+                "code": info["code"],
+                "company_id": hq_company.id,
+                "time_efficiency": 100,
+                "oee_target": 100,
+                "time_start": 0.0,
+                "time_stop": 0.0,
+                "costs_hour": 0.0,
+                "active": True,
+            })
+            _logger.info("Created workcenter %s (%s).", wc.name, wc.code)
+        else:
+            # Make sure the expected code is set (inherited environments may lack it).
+            if not wc.code:
+                wc.code = info["code"]
+        result[key] = wc
+
+    return result
+
+
+def _archive_duplicate_workcenters(env):
+    """Archive obsolete / duplicate workcenters created by earlier module versions."""
+    Workcenter = env["mrp.workcenter"].with_context(active_test=True)
+    # The old generic workcenter replaced by the three department centers.
+    old_wc = env.ref("secret_hq_intercompany.workcenter_main_production", raise_if_not_found=False)
+    if old_wc:
+        old_wc.write({"active": False})
+
+    # If both a plain "Bakery" and "Bakery Production" exist, keep the production one.
+    name_pairs = [
+        ("Bakery Production", ["Bakery", "Bakery Production Line"]),
+        ("Icing & Decoration", ["Icing", "Icing and Decoration"]),
+        ("Hot Meal Production", ["Hot Meal", "Hot Meal Line"]),
+    ]
+    for canonical_name, dup_names in name_pairs:
+        canonical = Workcenter.search([("name", "=", canonical_name)], limit=1)
+        if not canonical:
+            continue
+        duplicates = Workcenter.search([
+            ("name", "in", dup_names),
+            ("id", "!=", canonical.id),
+        ])
+        if duplicates:
+            duplicates.write({"active": False})
+            _logger.info("Archived duplicate workcenters: %s", ", ".join(duplicates.mapped("name")))
+
+
 def _assign_bom_operations(env):
     """Add a default operation to existing central-kitchen BOMs that have none.
 
@@ -128,17 +203,15 @@ def _assign_bom_operations(env):
         _logger.info("Main company not found; skipping BOM operation setup.")
         return
 
-    workcenters_by_code = {
-        wc.code: wc
-        for wc in Workcenter.search([("code", "in", ["WC-BAKERY", "WC-ICING", "WC-HOT"])])
-    }
-    if not all(code in workcenters_by_code for code in ("WC-BAKERY", "WC-ICING", "WC-HOT")):
+    _archive_duplicate_workcenters(env)
+    wcs = _find_or_create_department_workcenters(env)
+    if not wcs or len(wcs) < 3:
         _logger.info("Central-kitchen workcenters missing; skipping BOM operation setup.")
         return
 
-    wc_bakery = workcenters_by_code["WC-BAKERY"]
-    wc_icing = workcenters_by_code["WC-ICING"]
-    wc_hot = workcenters_by_code["WC-HOT"]
+    wc_bakery = wcs["bakery"]
+    wc_icing = wcs["icing"]
+    wc_hot = wcs["hot"]
 
     prefix_rules = [
         (("Baking:", "SFG - Bakery:", "Sub SFG - Bakery:"), wc_bakery, "Mix & Bake"),
