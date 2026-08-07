@@ -18,6 +18,7 @@ class PurchaseOrderLine(models.Model):
         "product_qty",
         "product_uom_id",
         "company_id",
+        "order_id.partner_id",
         "order_id.is_intercompany",
     )
     def _compute_price_unit_and_date_planned_and_name(self):
@@ -25,9 +26,9 @@ class PurchaseOrderLine(models.Model):
         super()._compute_price_unit_and_date_planned_and_name()
 
         # For inter-company PO lines, lock the price to the vendor's current
-        # product cost. This re-runs whenever the product, UoM, or intercompany
-        # flag changes, so the line is always correct even when the user adds a
-        # line after the order was created.
+        # product cost. We detect the vendor company directly (not only via the
+        # stored is_intercompany flag) so the price is correct even when the
+        # standard intercompany rules create the line before the flag is set.
         for line in self:
             line._apply_intercompany_price()
 
@@ -39,11 +40,17 @@ class PurchaseOrderLine(models.Model):
         return lines
 
     def _apply_intercompany_price(self):
-        """Snap the line price to the vendor's current product cost if applicable."""
+        """Snap the line price to the vendor's current product cost if applicable.
+
+        The price is locked when the vendor is another company in this database.
+        """
         self.ensure_one()
-        if not self.is_intercompany or not self.product_id or self.invoice_lines or not self.company_id:
+        if not self.product_id or not self.company_id:
             return
-        vendor_cost = self._get_vendor_cost()
+        vendor_company = self._get_vendor_company()
+        if not vendor_company or vendor_company == self.company_id:
+            return
+        vendor_cost = self._get_vendor_cost(vendor_company)
         if vendor_cost is None:
             return
         self.with_context(force_intercompany_price=True)._reset_price_unit(vendor_cost)
@@ -53,27 +60,21 @@ class PurchaseOrderLine(models.Model):
         self.ensure_one()
         return _find_company_from_partner(self.env, self.order_id.partner_id)
 
-    def _get_vendor_cost(self):
-        """Return the vendor company's product cost converted to the PO line price.
+    def _get_vendor_cost(self, vendor_company):
+        """Return the vendor company's product cost converted to the PO line currency.
 
-        Returns None when the vendor is not a company or the vendor has no cost.
+        Returns None when the vendor has no cost for this product.
         """
         self.ensure_one()
-        vendor_company = self._get_vendor_company()
-        if not vendor_company:
-            return None
-        product = self.product_id.with_company(vendor_company)
+        product = self.product_id.with_company(vendor_company).sudo()
         cost = product.standard_price
         if not cost:
             return None
 
         po_line_uom = self.product_uom_id or self.product_id.uom_id
-        price_unit = self.env["account.tax"]._fix_tax_included_price_company(
-            self.product_id.uom_id._compute_price(cost, po_line_uom),
-            self.product_id.supplier_taxes_id,
-            self.tax_ids,
-            self.company_id,
-        )
+        price_unit = self.product_id.uom_id._compute_price(cost, po_line_uom)
+
+        # Convert from vendor's cost currency to PO currency if needed.
         price_unit = self.product_id.cost_currency_id._convert(
             price_unit,
             self.currency_id,
@@ -88,7 +89,7 @@ class PurchaseOrderLine(models.Model):
         # as a manual user override. Use the intercompany context so the manual
         # edit guard in write() does not reject system-level price updates.
         self.ensure_one()
-        self.with_context(force_intercompany_price=True).update({
+        self.with_context(force_intercompany_price=True).write({
             "price_unit": price_unit,
             "technical_price_unit": price_unit,
         })
@@ -98,9 +99,10 @@ class PurchaseOrderLine(models.Model):
         # always come from the vendor company's product cost.
         if "price_unit" in vals and not self.env.context.get("force_intercompany_price"):
             for line in self:
-                if not line.is_intercompany:
+                vendor_company = line._get_vendor_company()
+                if not vendor_company or vendor_company == line.company_id:
                     continue
-                expected = line._get_vendor_cost()
+                expected = line._get_vendor_cost(vendor_company)
                 if expected is None:
                     continue
                 if float_compare(
