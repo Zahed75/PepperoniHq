@@ -109,68 +109,68 @@ def _post_init_setup_categories(env):
         )
 
 
-def _find_or_create_department_workcenters(env):
-    """Return the three central-kitchen workcenters, creating them if missing.
-
-    We first look for the standard codes (WC-BAKERY / WC-ICING / WC-HOT).
-    If those are missing we fall back to name matching so that environments
-    which already had Bakery / Icing / Hot Meal workcenters keep working.
-    """
+def _find_or_create_workcenter(env, code, name, company_id, alt_name=None):
+    """Return a workcenter by code, creating it if missing."""
     Workcenter = env["mrp.workcenter"].with_context(active_test=False)
+    wc = Workcenter.search([("code", "=", code)], limit=1)
+    if not wc and alt_name:
+        wc = Workcenter.search([("name", "ilike", alt_name)], limit=1)
+    if not wc:
+        wc = Workcenter.search([("name", "ilike", name)], limit=1)
+    if not wc:
+        wc = Workcenter.create({
+            "name": name,
+            "code": code,
+            "company_id": company_id,
+            "time_efficiency": 100,
+            "oee_target": 100,
+            "time_start": 0.0,
+            "time_stop": 0.0,
+            "costs_hour": 0.0,
+            "active": True,
+        })
+        _logger.info("Created workcenter %s (%s).", wc.name, wc.code)
+    elif not wc.code:
+        wc.code = code
+    return wc
 
+
+def _find_or_create_department_workcenters(env):
+    """Return the production workcenters, creating them if missing.
+
+    We first look for the standard codes.  If those are missing we fall back
+    to name matching so inherited environments keep working.  Workcenters are
+    created under the main company to match the default working-hours calendar.
+    """
     hq_company = env.ref("base.main_company", raise_if_not_found=False)
     if not hq_company:
         return {}
 
-    defs = {
-        "bakery": {"code": "WC-BAKERY", "name": "Bakery Production", "alt": "Bakery"},
-        "icing": {"code": "WC-ICING", "name": "Icing & Decoration", "alt": "Icing"},
-        "hot": {"code": "WC-HOT", "name": "Hot Meal Production", "alt": "Hot Meal"},
+    return {
+        "bakery": _find_or_create_workcenter(env, "WC-BAKERY", "Bakery Production", hq_company.id, "Bakery"),
+        "icing": _find_or_create_workcenter(env, "WC-ICING", "Icing & Decoration", hq_company.id, "Icing"),
+        "hot": _find_or_create_workcenter(env, "WC-HOT", "Hot Meal Production", hq_company.id, "Hot Meal"),
+        "beverage": _find_or_create_workcenter(env, "WC-BEVERAGE", "Beverage Bar", hq_company.id, "Beverage"),
     }
-
-    result = {}
-    for key, info in defs.items():
-        wc = Workcenter.search([("code", "=", info["code"])], limit=1)
-        if not wc:
-            wc = Workcenter.search([("name", "ilike", info["name"])], limit=1)
-        if not wc:
-            wc = Workcenter.search([("name", "ilike", info["alt"])], limit=1)
-        if not wc:
-            wc = Workcenter.create({
-                "name": info["name"],
-                "code": info["code"],
-                "company_id": hq_company.id,
-                "time_efficiency": 100,
-                "oee_target": 100,
-                "time_start": 0.0,
-                "time_stop": 0.0,
-                "costs_hour": 0.0,
-                "active": True,
-            })
-            _logger.info("Created workcenter %s (%s).", wc.name, wc.code)
-        else:
-            # Make sure the expected code is set (inherited environments may lack it).
-            if not wc.code:
-                wc.code = info["code"]
-        result[key] = wc
-
-    return result
 
 
 def _archive_duplicate_workcenters(env):
     """Archive obsolete / duplicate workcenters created by earlier module versions."""
     Workcenter = env["mrp.workcenter"].with_context(active_test=True)
-    # The old generic workcenter replaced by the three department centers.
+    # The old generic workcenter replaced by the department centers.
     old_wc = env.ref("secret_hq_intercompany.workcenter_main_production", raise_if_not_found=False)
     if old_wc:
         old_wc.write({"active": False})
 
-    # If both a plain "Bakery" and "Bakery Production" exist, keep the production one.
+    # If both a canonical production workcenter and a plain duplicate exist,
+    # archive the plain one.
     name_pairs = [
         ("Bakery Production", ["Bakery", "Bakery Production Line"]),
         ("Icing & Decoration", ["Icing", "Icing and Decoration"]),
         ("Hot Meal Production", ["Hot Meal", "Hot Meal Line"]),
+        ("Beverage Bar", ["Beverage", "Drinks Bar"]),
     ]
+    archived_names = []
     for canonical_name, dup_names in name_pairs:
         canonical = Workcenter.search([("name", "=", canonical_name)], limit=1)
         if not canonical:
@@ -181,18 +181,21 @@ def _archive_duplicate_workcenters(env):
         ])
         if duplicates:
             duplicates.write({"active": False})
-            _logger.info("Archived duplicate workcenters: %s", ", ".join(duplicates.mapped("name")))
+            archived_names.extend(duplicates.mapped("name"))
+    if archived_names:
+        _logger.info("Archived duplicate workcenters: %s", ", ".join(archived_names))
 
 
 def _assign_bom_operations(env):
-    """Add a default operation to existing central-kitchen BOMs that have none.
+    """Add a default operation to every BOM that has none.
 
-    The existing 309 BOMs already indicate their department in the BOM name.
-    We classify by prefix and assign a matching workcenter + operation:
+    Classification is category-first, then BOM-name fallback, so both central
+    kitchen BOMs and outlet BOMs get a usable workcenter operation.
 
-      - "Baking:", "SFG - Bakery:", "Sub SFG - Bakery:" -> Bakery Production
-      - "ICING:"                                           -> Icing & Decoration
-      - "Hot Meal BoM:"                                     -> Hot Meal Production
+      - Bakery categories / names                    -> Bakery Production
+      - Icing / decoration categories / names      -> Icing & Decoration
+      - Beverage categories / names                -> Beverage Bar
+      - Hot meal / kitchen / default outlet        -> Hot Meal Production
     """
     Workcenter = env["mrp.workcenter"].with_context(active_test=True)
     Bom = env["mrp.bom"]
@@ -205,27 +208,78 @@ def _assign_bom_operations(env):
 
     _archive_duplicate_workcenters(env)
     wcs = _find_or_create_department_workcenters(env)
-    if not wcs or len(wcs) < 3:
-        _logger.info("Central-kitchen workcenters missing; skipping BOM operation setup.")
+    if not wcs or len(wcs) < 4:
+        _logger.info("Department workcenters missing; skipping BOM operation setup.")
         return
 
     wc_bakery = wcs["bakery"]
     wc_icing = wcs["icing"]
     wc_hot = wcs["hot"]
+    wc_beverage = wcs["beverage"]
+
+    # Category names -> (workcenter, operation name)
+    category_map = {
+        "raw materials": None,
+        "semi-finished goods": None,
+        # Central kitchen / generic food categories
+        "finished goods": (wc_hot, "Prepare & Pack"),
+        "hot meal": (wc_hot, "Cook & Pack"),
+        # Outlet sub-categories
+        "outlet / breakfast": (wc_hot, "Prepare Breakfast"),
+        "outlet / cake": (wc_bakery, "Bake & Decorate"),
+        "outlet / chicken": (wc_hot, "Cook Chicken"),
+        "outlet / chocolate iced": (wc_icing, "Ice & Pack"),
+        "outlet / coffee & frappuccino": (wc_beverage, "Prepare Beverage"),
+        "outlet / indian menu (kebab)": (wc_hot, "Grill & Serve"),
+        "outlet / milkshake & smoothie": (wc_beverage, "Prepare Beverage"),
+        "outlet / mojito & lemonade": (wc_beverage, "Prepare Beverage"),
+        "outlet / pasta": (wc_hot, "Cook & Plate"),
+        "outlet / pizza": (wc_bakery, "Bake Pizza"),
+        "outlet / premium": (wc_hot, "Premium Prep"),
+        "outlet / rice bowl": (wc_hot, "Cook Rice Bowl"),
+        "outlet / salad": (wc_icing, "Prepare Salad"),
+        "outlet / sandwich & burger": (wc_hot, "Assemble & Grill"),
+        "outlet / soup": (wc_hot, "Cook Soup"),
+        "outlet / starter": (wc_hot, "Prep Starter"),
+        "outlet / tea": (wc_beverage, "Prepare Tea"),
+        "outlet / western": (wc_hot, "Cook Western"),
+        # Loose categories used on some products
+        "indian menu (kebab)": (wc_hot, "Grill & Serve"),
+        "sauce": (wc_hot, "Prepare Sauce"),
+        "salad": (wc_icing, "Prepare Salad"),
+        "coffee & frappuccino": (wc_beverage, "Prepare Beverage"),
+        "sellable product": (wc_hot, "Cook & Pack"),
+        "general": (wc_hot, "Prepare"),
+    }
 
     prefix_rules = [
-        (("Baking:", "SFG - Bakery:", "Sub SFG - Bakery:"), wc_bakery, "Mix & Bake"),
-        (("ICING:",), wc_icing, "Decorate & Pack"),
-        (("Hot Meal BoM:",), wc_hot, "Cook & Pack"),
+        (("Baking:", "Bakery BoM:", "SFG - Bakery:", "Sub SFG - Bakery:"), wc_bakery, "Mix & Bake"),
+        (("ICING:", "Icing BoM:"), wc_icing, "Decorate & Pack"),
+        (("Hot Meal BoM:", "Hot Meal:"), wc_hot, "Cook & Pack"),
     ]
 
-    # Central-kitchen BOMs are shared (company_id=False) or belong to HQ.
-    boms_without_ops = Bom.search(
-        [
-            ("operation_ids", "=", False),
-            ("company_id", "in", [hq_company.id, False]),
-        ]
-    )
+    def _classify_bom(bom):
+        category = (bom.product_tmpl_id.categ_id.complete_name or "").strip().lower()
+        mapped = category_map.get(category)
+        if mapped:
+            return mapped
+
+        # Fallback by product name heuristics.
+        name = (bom.product_tmpl_id.display_name or "").strip().lower()
+        if any(k in name for k in ("pizza", "bread", "cake", "muffin", "croissant", "danish", "cookie")):
+            return (wc_bakery, "Bake")
+        if any(k in name for k in ("coffee", "frappe", "latte", "cappuccino", "espresso", "milkshake", "smoothie", "mojito", "lemonade", "tea ", "hot chocolate", "iced " )):
+            return (wc_beverage, "Prepare Beverage")
+        if any(k in name for k in ("salad", "sauce", "dressing")):
+            return (wc_icing, "Prepare")
+        return (wc_hot, "Cook & Pack")
+
+    # Only touch shared / HQ BOMs so we do not violate company constraints by
+    # attaching main-company workcenters to outlet-company BOMs.
+    boms_without_ops = Bom.search([
+        ("operation_ids", "=", False),
+        ("company_id", "in", [hq_company.id, False]),
+    ])
     if not boms_without_ops:
         _logger.info("No BOMs without operations need default operations.")
         return
@@ -235,23 +289,58 @@ def _assign_bom_operations(env):
     for bom in boms_without_ops:
         name = (bom.display_name or "").strip()
         matched = False
+
+        # Shared BOMs need a company before a workcenter operation can be linked.
+        if not bom.company_id:
+            bom.company_id = hq_company.id
+
+        # 1) Central-kitchen BOMs are recognised by name prefix.
         for prefixes, workcenter, operation_name in prefix_rules:
             if any(name.startswith(prefix) for prefix in prefixes):
-                # For shared BOMs, force the HQ company so the workcenter link is valid.
-                bom_vals = {"bom_id": bom.id, "name": operation_name, "workcenter_id": workcenter.id, "time_cycle_manual": 60.0, "time_mode": "manual"}
-                if not bom.company_id:
-                    bom.company_id = hq_company.id
-                RoutingWorkcenter.create(bom_vals)
+                RoutingWorkcenter.create({
+                    "bom_id": bom.id,
+                    "name": operation_name,
+                    "workcenter_id": workcenter.id,
+                    "time_cycle_manual": 60.0,
+                    "time_mode": "manual",
+                })
                 created += 1
                 matched = True
                 break
-        if not matched:
+
+        if matched:
+            continue
+
+        # 2) Outlet / finished-goods BOMs are classified by category.
+        workcenter, operation_name = _classify_bom(bom)
+        if workcenter:
+            RoutingWorkcenter.create({
+                "bom_id": bom.id,
+                "name": operation_name,
+                "workcenter_id": workcenter.id,
+                "time_cycle_manual": 60.0,
+                "time_mode": "manual",
+            })
+            created += 1
+        else:
             skipped += 1
 
-    _logger.info("Created default operations on %s BOMs, skipped %s (unrecognised prefix).", created, skipped)
+    _logger.info("Created default operations on %s BOMs, skipped %s.", created, skipped)
+
+
+def _enable_delivery_receipt_sync(env):
+    """Turn on automatic quantity/lot sync for intercompany receipts."""
+    companies = env["res.company"].search([
+        "|",
+        ("intercompany_generate_sales_orders", "=", True),
+        ("intercompany_generate_purchase_orders", "=", True),
+    ])
+    if companies:
+        companies.write({"intercompany_sync_delivery_receipt": True})
 
 
 def post_init_hook(env):
     """Run all setup steps after the module is installed."""
     _post_init_setup_categories(env)
     _assign_bom_operations(env)
+    _enable_delivery_receipt_sync(env)
