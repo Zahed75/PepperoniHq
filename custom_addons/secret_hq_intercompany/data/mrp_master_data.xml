@@ -27,7 +27,7 @@
         <field name="parent_id" ref="category_food_beverages"/>
     </record>
 
-    <!-- Central-kitchen work centers (HQ only) -->
+    <!-- Production work centers (shared across companies) -->
     <record id="workcenter_bakery" model="mrp.workcenter">
         <field name="name">Bakery Production</field>
         <field name="code">WC-BAKERY</field>
@@ -55,6 +55,18 @@
     <record id="workcenter_hot" model="mrp.workcenter">
         <field name="name">Hot Meal Production</field>
         <field name="code">WC-HOT</field>
+        <field name="company_id" ref="base.main_company"/>
+        <field name="time_efficiency">100</field>
+        <field name="oee_target">100</field>
+        <field name="time_start">0.00</field>
+        <field name="time_stop">0.00</field>
+        <field name="costs_hour">0.00</field>
+        <field name="active" eval="True"/>
+    </record>
+
+    <record id="workcenter_beverage" model="mrp.workcenter">
+        <field name="name">Beverage Bar</field>
+        <field name="code">WC-BEVERAGE</field>
         <field name="company_id" ref="base.main_company"/>
         <field name="time_efficiency">100</field>
         <field name="oee_target">100</field>
