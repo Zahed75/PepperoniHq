@@ -150,7 +150,6 @@ def _find_or_create_department_workcenters(env):
         "bakery": _find_or_create_workcenter(env, "WC-BAKERY", "Bakery Production", hq_company.id, "Bakery"),
         "icing": _find_or_create_workcenter(env, "WC-ICING", "Icing & Decoration", hq_company.id, "Icing"),
         "hot": _find_or_create_workcenter(env, "WC-HOT", "Hot Meal Production", hq_company.id, "Hot Meal"),
-        "beverage": _find_or_create_workcenter(env, "WC-BEVERAGE", "Beverage Bar", hq_company.id, "Beverage"),
     }
 
 
@@ -163,12 +162,11 @@ def _archive_duplicate_workcenters(env):
         old_wc.write({"active": False})
 
     # If both a canonical production workcenter and a plain duplicate exist,
-    # archive the plain one.
+    # archive the plain one.  Also remove the previously-created Beverage Bar.
     name_pairs = [
         ("Bakery Production", ["Bakery", "Bakery Production Line"]),
         ("Icing & Decoration", ["Icing", "Icing and Decoration"]),
         ("Hot Meal Production", ["Hot Meal", "Hot Meal Line"]),
-        ("Beverage Bar", ["Beverage", "Drinks Bar"]),
     ]
     archived_names = []
     for canonical_name, dup_names in name_pairs:
@@ -184,6 +182,21 @@ def _archive_duplicate_workcenters(env):
             archived_names.extend(duplicates.mapped("name"))
     if archived_names:
         _logger.info("Archived duplicate workcenters: %s", ", ".join(archived_names))
+
+    # Remove the temporary Beverage Bar workcenter introduced by an earlier
+    # version.  Beverage items will be produced on Hot Meal Production.
+    beverage_bar = Workcenter.search([("code", "=", "WC-BEVERAGE")], limit=1)
+    if beverage_bar:
+        hot_meal = Workcenter.search([("code", "=", "WC-HOT")], limit=1)
+        if hot_meal:
+            env["mrp.routing.workcenter"].search([
+                ("workcenter_id", "=", beverage_bar.id),
+            ]).write({"workcenter_id": hot_meal.id, "name": "Cook & Pack"})
+        try:
+            beverage_bar.write({"active": False})
+            _logger.info("Archived Beverage Bar workcenter (user requested 3 work centers).")
+        except Exception:
+            _logger.warning("Could not archive Beverage Bar; it may be linked to existing work orders.")
 
 
 def _assign_bom_operations(env):
@@ -208,16 +221,17 @@ def _assign_bom_operations(env):
 
     _archive_duplicate_workcenters(env)
     wcs = _find_or_create_department_workcenters(env)
-    if not wcs or len(wcs) < 4:
+    if not wcs or len(wcs) < 3:
         _logger.info("Department workcenters missing; skipping BOM operation setup.")
         return
 
     wc_bakery = wcs["bakery"]
     wc_icing = wcs["icing"]
     wc_hot = wcs["hot"]
-    wc_beverage = wcs["beverage"]
 
     # Category names -> (workcenter, operation name)
+    # Only three production workcenters are used: Bakery, Icing, Hot Meal.
+    # Beverage and general outlet items are prepared on Hot Meal Production.
     category_map = {
         "raw materials": None,
         "semi-finished goods": None,
@@ -229,10 +243,10 @@ def _assign_bom_operations(env):
         "outlet / cake": (wc_bakery, "Bake & Decorate"),
         "outlet / chicken": (wc_hot, "Cook Chicken"),
         "outlet / chocolate iced": (wc_icing, "Ice & Pack"),
-        "outlet / coffee & frappuccino": (wc_beverage, "Prepare Beverage"),
+        "outlet / coffee & frappuccino": (wc_hot, "Prepare Beverage"),
         "outlet / indian menu (kebab)": (wc_hot, "Grill & Serve"),
-        "outlet / milkshake & smoothie": (wc_beverage, "Prepare Beverage"),
-        "outlet / mojito & lemonade": (wc_beverage, "Prepare Beverage"),
+        "outlet / milkshake & smoothie": (wc_hot, "Prepare Beverage"),
+        "outlet / mojito & lemonade": (wc_hot, "Prepare Beverage"),
         "outlet / pasta": (wc_hot, "Cook & Plate"),
         "outlet / pizza": (wc_bakery, "Bake Pizza"),
         "outlet / premium": (wc_hot, "Premium Prep"),
@@ -241,13 +255,14 @@ def _assign_bom_operations(env):
         "outlet / sandwich & burger": (wc_hot, "Assemble & Grill"),
         "outlet / soup": (wc_hot, "Cook Soup"),
         "outlet / starter": (wc_hot, "Prep Starter"),
-        "outlet / tea": (wc_beverage, "Prepare Tea"),
+        "outlet / tea": (wc_hot, "Prepare Tea"),
         "outlet / western": (wc_hot, "Cook Western"),
         # Loose categories used on some products
         "indian menu (kebab)": (wc_hot, "Grill & Serve"),
         "sauce": (wc_hot, "Prepare Sauce"),
         "salad": (wc_icing, "Prepare Salad"),
-        "coffee & frappuccino": (wc_beverage, "Prepare Beverage"),
+        "coffee & frappuccino": (wc_hot, "Prepare Beverage"),
+        "beverage / general": (wc_hot, "Prepare Beverage"),
         "sellable product": (wc_hot, "Cook & Pack"),
         "general": (wc_hot, "Prepare"),
     }
@@ -268,8 +283,6 @@ def _assign_bom_operations(env):
         name = (bom.product_tmpl_id.display_name or "").strip().lower()
         if any(k in name for k in ("pizza", "bread", "cake", "muffin", "croissant", "danish", "cookie")):
             return (wc_bakery, "Bake")
-        if any(k in name for k in ("coffee", "frappe", "latte", "cappuccino", "espresso", "milkshake", "smoothie", "mojito", "lemonade", "tea ", "hot chocolate", "iced " )):
-            return (wc_beverage, "Prepare Beverage")
         if any(k in name for k in ("salad", "sauce", "dressing")):
             return (wc_icing, "Prepare")
         return (wc_hot, "Cook & Pack")
