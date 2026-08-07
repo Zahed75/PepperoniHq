@@ -54,12 +54,14 @@ class StockPicking(models.Model):
                                 "quantity": orig_line.quantity,
                             })
 
-    def _action_done(self, cancel_backorder=False):
+    def _action_done(self):
         # When the HQ/source company validates its delivery, immediately sync
         # the quantities and lots into the already-created outlet receipt.
         # This satisfies the requirement that validating the delivery
         # automatically fills the matching receipt.
-        res = super()._action_done(cancel_backorder)
+        # NOTE: Odoo 19's stock.picking._action_done takes no positional args;
+        # cancel_backorder is read from context. Do not pass it to super().
+        res = super()._action_done()
         interco_location = self.env.ref("stock.stock_location_inter_company", False)
         for picking in self:
             if not interco_location or picking.location_dest_id != interco_location:

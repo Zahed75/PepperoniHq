@@ -64,16 +64,4 @@
         <field name="active" eval="True"/>
     </record>
 
-    <record id="workcenter_beverage" model="mrp.workcenter">
-        <field name="name">Beverage Bar</field>
-        <field name="code">WC-BEVERAGE</field>
-        <field name="company_id" ref="base.main_company"/>
-        <field name="time_efficiency">100</field>
-        <field name="oee_target">100</field>
-        <field name="time_start">0.00</field>
-        <field name="time_stop">0.00</field>
-        <field name="costs_hour">0.00</field>
-        <field name="active" eval="True"/>
-    </record>
-
 </odoo>
