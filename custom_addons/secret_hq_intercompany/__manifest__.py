@@ -1,6 +1,6 @@
 {
     "name": "Secret HQ Inter-Company Cost Transfer",
-    "version": "1.1.3",
+    "version": "1.1.4",
     "post_init_hook": "post_init_hook",
     "author": "Syscomatic",
     "category": "Inventory/Purchase",
@@ -20,7 +20,6 @@
         "views/purchase_order_views.xml",
         "views/sale_order_views.xml",
         "data/account_reports.xml",
-        "data/mrp_workcenter_data.xml",
         "data/mrp_master_data.xml",
     ],
     "installable": True,
