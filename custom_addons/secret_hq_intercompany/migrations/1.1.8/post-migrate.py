@@ -20,3 +20,14 @@ def migrate(cr, version):
     _archive_duplicate_workcenters(env)
     _assign_bom_operations(env)
     _enable_delivery_receipt_sync(env)
+
+    # Fix intercompany purchase journals: each company must use its own
+    # purchase journal.  Odoo's intercompany invoice flow uses this journal to
+    # create vendor bills; if it points to another company the move fails the
+    # company-consistency check.
+    purchase_journals = env["account.journal"].search([("type", "=", "purchase")])
+    journal_by_company = {j.company_id: j for j in purchase_journals}
+    for company in env["res.company"].search([]):
+        own_journal = journal_by_company.get(company)
+        if own_journal and company.intercompany_purchase_journal_id.company_id != company:
+            company.intercompany_purchase_journal_id = own_journal

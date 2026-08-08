@@ -30,11 +30,51 @@ class ResCompany(models.Model):
         explicit vendor contact configured on the company, so that a standalone
         partner such as "Master - Pepperoni Ltd" can still trigger the
         intercompany sales order creation.
+
+        As a last resort we match by name so vendor contacts like
+        "Master - Pepperoni Ltd" are linked to the "Pepperoni Ltd." company.
         """
         if not partner_id:
             return False
+        partner = self.env["res.partner"].sudo().browse(partner_id)
+        if not partner.exists():
+            return False
+
+        # 1) Standard parent_of relationship.
         company = self.sudo().search([("partner_id", "parent_of", partner_id)], limit=1)
         if company:
             return company
+
+        # 2) Explicit vendor contact configured on the company.
         company = self.sudo().search([("intercompany_vendor_partner_id", "=", partner_id)], limit=1)
-        return company or False
+        if company:
+            return company
+
+        # 3) Fallback: match by name.  This covers setups where the vendor partner
+        #    record (e.g. "Master - Pepperoni Ltd") is not a child of the company
+        #    partner ("Pepperoni Ltd.") but clearly represents the same company.
+        #    We normalise punctuation/spacing so "Ltd" and "Ltd." match.
+        import re
+
+        def _normalise(name):
+            name = (name or "").lower()
+            name = re.sub(r"[^a-z0-9]", "", name)
+            for suffix in ("ltd", "limited", "llc", "plc", "inc", "co", "company"):
+                if name.endswith(suffix):
+                    name = name[: -len(suffix)]
+            return name
+
+        partner_norm = _normalise(partner.name)
+        if partner_norm:
+            # Prefer exact normalised match, then containment.
+            companies = self.sudo().search([])
+            exact = companies.filtered(lambda c: _normalise(c.name) == partner_norm)
+            if exact:
+                return exact[0]
+            for rec in companies:
+                company_norm = _normalise(rec.name)
+                if not company_norm:
+                    continue
+                if company_norm in partner_norm or partner_norm in company_norm:
+                    return rec
+        return False

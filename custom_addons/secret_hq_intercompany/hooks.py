@@ -352,8 +352,24 @@ def _enable_delivery_receipt_sync(env):
         companies.write({"intercompany_sync_delivery_receipt": True})
 
 
+def _fix_intercompany_purchase_journals(env):
+    """Ensure every company uses its own purchase journal for intercompany bills.
+
+    Backup/restored databases sometimes store another company's journal in this
+    field, which makes Odoo's auto-generated intercompany bills fail the
+    company-consistency check.
+    """
+    purchase_journals = env["account.journal"].search([("type", "=", "purchase")])
+    journal_by_company = {j.company_id: j for j in purchase_journals}
+    for company in env["res.company"].search([]):
+        own_journal = journal_by_company.get(company)
+        if own_journal and company.intercompany_purchase_journal_id.company_id != company:
+            company.intercompany_purchase_journal_id = own_journal
+
+
 def post_init_hook(env):
     """Run all setup steps after the module is installed."""
     _post_init_setup_categories(env)
     _assign_bom_operations(env)
     _enable_delivery_receipt_sync(env)
+    _fix_intercompany_purchase_journals(env)
