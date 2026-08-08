@@ -63,25 +63,58 @@ class PurchaseOrderLine(models.Model):
     def _get_vendor_cost(self, vendor_company):
         """Return the vendor company's product cost converted to the PO line currency.
 
-        Returns None when the vendor has no cost for this product.
+        The price is normally locked to the vendor's inventory cost.  If that
+        cost is zero or has been corrupted to an unreasonably low value (e.g.
+        after a zero-value stock adjustment), we fall back to the supplier price
+        configured for this vendor so the outlet still gets a meaningful
+        purchase price.
         """
         self.ensure_one()
         product = self.product_id.with_company(vendor_company).sudo()
         cost = product.standard_price
-        if not cost:
+        po_line_uom = self.product_uom_id or self.product_id.uom_id
+
+        supplier_price = self._get_supplier_fallback_price(po_line_uom)
+        if cost:
+            price_unit = self.product_id.uom_id._compute_price(cost, po_line_uom)
+            price_unit = self._convert_intercompany_price(price_unit, self.product_id.cost_currency_id)
+            # Use the cost if it looks reasonable; otherwise fall back.
+            if price_unit > 0.01 and (not supplier_price or price_unit >= supplier_price * 0.5):
+                return price_unit
+        return supplier_price
+
+    def _get_supplier_fallback_price(self, po_line_uom):
+        """Return the supplier price for this PO line's vendor and product, converted to PO currency."""
+        self.ensure_one()
+        supplier = self.env["product.supplierinfo"].sudo().search([
+            ("product_tmpl_id", "=", self.product_id.product_tmpl_id.id),
+            ("partner_id", "=", self.order_id.partner_id.id),
+            "|", ("company_id", "=", self.company_id.id), ("company_id", "=", False),
+        ], order="company_id, sequence", limit=1)
+        if not supplier or not supplier.price:
             return None
 
-        po_line_uom = self.product_uom_id or self.product_id.uom_id
-        price_unit = self.product_id.uom_id._compute_price(cost, po_line_uom)
+        # Convert supplier price to the PO line UoM.
+        seller_uom = supplier.product_uom_id or self.product_id.uom_id
+        if seller_uom != po_line_uom:
+            price = supplier.price * (po_line_uom.factor / seller_uom.factor)
+        else:
+            price = supplier.price
 
-        # Convert from vendor's cost currency to PO currency if needed.
-        price_unit = self.product_id.cost_currency_id._convert(
-            price_unit,
-            self.currency_id,
-            self.company_id,
-            self.date_order or fields.Date.context_today(self),
-            False,
-        )
+        # Convert from supplier currency to PO currency if needed.
+        return self._convert_intercompany_price(price, supplier.currency_id)
+
+    def _convert_intercompany_price(self, price_unit, from_currency):
+        """Convert a price from the given currency to the PO line currency."""
+        self.ensure_one()
+        if from_currency and from_currency != self.currency_id:
+            price_unit = from_currency._convert(
+                price_unit,
+                self.currency_id,
+                self.company_id,
+                self.date_order or fields.Date.context_today(self),
+                False,
+            )
         return price_unit
 
     def _reset_price_unit(self, price_unit):

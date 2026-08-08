@@ -29,12 +29,21 @@ class SaleOrderLine(models.Model):
         return lines
 
     def _apply_intercompany_price(self):
-        """Snap the line price to the seller's current product cost if applicable."""
+        """Snap the line price to the seller's current product cost if applicable.
+
+        For auto-generated SOs created from a PO, the price was already copied from
+        the PO line, which is locked to the vendor's cost (or a fallback).  We
+        keep that price to avoid overwriting it with a corrupted/cleared parent
+        inventory cost.
+        """
         self.ensure_one()
         if not self.product_id or not self.company_id:
             return
         customer_company = self._get_customer_company()
         if not customer_company or customer_company == self.company_id:
+            return
+        # Auto-generated SO from a PO: trust the PO price (already locked).
+        if self.order_id.auto_purchase_order_id:
             return
         cost = self._get_product_cost()
         if cost is None:
@@ -48,16 +57,41 @@ class SaleOrderLine(models.Model):
         return _find_company_from_partner(self.env, self.order_id.partner_id)
 
     def _get_product_cost(self):
-        """Return the seller company's product cost in the SO line UoM."""
+        """Return the seller company's product cost in the SO line UoM.
+
+        If the seller's inventory cost is zero or unreasonably low (usually
+        because of a zero-value stock adjustment), fall back to the supplier
+        price configured for the customer as a vendor, so the inter-company sale
+        keeps a meaningful price consistent with the related PO.
+        """
         self.ensure_one()
         if not self.company_id:
             return None
         product = self.product_id.with_company(self.company_id).sudo()
         cost = product.standard_price
-        if not cost:
-            return None
         so_line_uom = self.product_uom_id or self.product_id.uom_id
-        return self.product_id.uom_id._compute_price(cost, so_line_uom)
+        cost_price = None
+        if cost:
+            cost_price = self.product_id.uom_id._compute_price(cost, so_line_uom)
+
+        # Fallback supplier price for the customer partner.
+        customer = self.order_id.partner_id
+        supplier = self.env["product.supplierinfo"].sudo().search([
+            ("product_tmpl_id", "=", self.product_id.product_tmpl_id.id),
+            ("partner_id", "=", customer.id),
+            "|", ("company_id", "=", self.company_id.id), ("company_id", "=", False),
+        ], order="company_id, sequence", limit=1)
+        supplier_price = None
+        if supplier and supplier.price:
+            seller_uom = supplier.product_uom_id or self.product_id.uom_id
+            if seller_uom != so_line_uom:
+                supplier_price = supplier.price * (so_line_uom.factor / seller_uom.factor)
+            else:
+                supplier_price = supplier.price
+
+        if cost_price and cost_price > 0.01 and (not supplier_price or cost_price >= supplier_price * 0.5):
+            return cost_price
+        return supplier_price
 
     def write(self, vals):
         if "price_unit" in vals and not self.env.context.get("force_intercompany_price"):
