@@ -12,13 +12,30 @@
     </record>
 
     <record id="view_pos_pos_form_reference" model="ir.ui.view">
-        <field name="name">pos.order.form.reference</field>
+        <field name="name">pos.order.form.reference.editable</field>
         <field name="model">pos.order</field>
         <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
         <field name="arch" type="xml">
             <field name="amount_total" position="after">
                 <field name="payment_reference_numbers" readonly="1"/>
             </field>
+            <!-- Make the Payments list editable for payment method and reference number even after validation. -->
+            <field name="payment_ids" position="attributes">
+                <attribute name="readonly">0</attribute>
+            </field>
+            <xpath expr="//field[@name='payment_ids']/list" position="replace">
+                <list string="Payments" create="0" delete="0" editable="bottom" open_form_view="True">
+                    <field name="currency_id" column_invisible="True"/>
+                    <field name="payment_date" readonly="1"/>
+                    <field name="payment_method_id" domain="[('id', 'in', parent.available_payment_method_ids)]" readonly="0"/>
+                    <field name="reference_number" readonly="0"/>
+                    <field name="amount" readonly="1"/>
+                    <field name="payment_method_payment_mode" optional="hide"/>
+                    <field name="card_no" invisible="not card_no" readonly="1"/>
+                    <field name="card_brand" string="Card's Brand" invisible="not card_brand or not card_no" readonly="1"/>
+                    <field name="cardholder_name" invisible="not cardholder_name or not card_no" readonly="1"/>
+                </list>
+            </xpath>
         </field>
     </record>
 </odoo>
