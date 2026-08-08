@@ -33,16 +33,38 @@ class PosPayment(models.Model):
         ]
 
     def write(self, vals):
-        """Allow editing reference_number on posted POS payments.
+        """Allow editing reference_number and payment_method_id on posted POS payments.
 
         The standard _check_amount constraint blocks any write to a payment
         linked to a posted order.  We bypass that constraint when only the
-        reference_number is being changed, so cashiers can fix typos in
-        transaction references after the session is closed.
+        reference_number and/or payment_method_id is being changed, so
+        cashiers can fix the payment method or transaction reference after the
+        order is validated (but before the session is closed).
         """
-        if set(vals.keys()) == {"reference_number"}:
+        allowed_fields = {"reference_number", "payment_method_id"}
+        if set(vals.keys()).issubset(allowed_fields):
+            if "payment_method_id" in vals:
+                self._check_reference_required(vals)
             return super(PosPayment, self.with_context(bypass_pos_payment_check=True)).write(vals)
         return super().write(vals)
+
+    def _check_reference_required(self, vals):
+        """Ensure a reference number is provided when the new payment method requires it."""
+        for payment in self:
+            new_method_id = vals.get("payment_method_id")
+            if new_method_id and isinstance(new_method_id, (list, tuple)):
+                new_method_id = new_method_id[0]
+            if not new_method_id:
+                continue
+            method = self.env["pos.payment.method"].browse(new_method_id)
+            reference = vals.get("reference_number", payment.reference_number)
+            if method.is_reference_required and not reference:
+                raise ValidationError(
+                    self.env._(
+                        "A reference number is required for payment method '%s'.",
+                        method.name,
+                    )
+                )
 
     @api.constrains("amount")
     def _check_amount(self):

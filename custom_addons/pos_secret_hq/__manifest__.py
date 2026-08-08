@@ -1,9 +1,9 @@
 {
     "name": "Secret HQ POS Customizations",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "author": "Syscomatic",
     "category": "Point of Sale",
-    "summary": "Payment reference popup, order reference column, and 80mm receipt sizing for Secret Recipe outlets.",
+    "summary": "Payment reference popup, editable payment method/reference after validation, order reference column, and 80mm receipt sizing for Secret Recipe outlets.",
     "depends": ["point_of_sale"],
     "data": [
         "views/pos_payment_views.xml",
