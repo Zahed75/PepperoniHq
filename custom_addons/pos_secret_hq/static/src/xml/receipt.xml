@@ -29,6 +29,12 @@
             </div>
         </xpath>
 
+        <!-- Force the receipt total through the component's formatCurrency so it
+             is rounded to a whole number like every other receipt amount. -->
+        <xpath expr="//div[hasclass('receipt-total')]//span[contains(@t-out, 'order.currencyDisplayPriceIncl')]" position="replace">
+            <span t-out="formatCurrency(order.priceIncl)" class="pos-receipt-right-align font-monospace"/>
+        </xpath>
+
         <!-- Hardcoded footer with BILL PAID and thank you message. -->
         <xpath expr="//div[hasclass('after-footer')]" position="before">
             <div class="secret-hq-receipt-legal-footer text-center pt-3">
