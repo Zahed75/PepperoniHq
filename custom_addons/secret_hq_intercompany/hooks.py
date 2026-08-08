@@ -1,6 +1,7 @@
 import logging
 
-from odoo import api, SUPERUSER_ID
+from odoo import api, SUPERUSER_ID, _
+from odoo.tools.float_utils import float_compare
 
 _logger = logging.getLogger(__name__)
 
@@ -367,9 +368,76 @@ def _fix_intercompany_purchase_journals(env):
             company.intercompany_purchase_journal_id = own_journal
 
 
+def _fix_zero_valued_intercompany_stock(env):
+    """Revalue zero-cost incoming stock that would break intercompany transfers.
+
+    When a FIFO / AVCO product has a positive standard price but zero total
+    stock value (usually caused by an inventory adjustment performed before the
+    cost was set), validating an intercompany delivery drives the seller's cost
+    down to zero.  This helper creates the required `product.value` revaluation
+    records so the stock is valued at the current standard price.
+    """
+    ProductValue = env["product.value"]
+    StockMove = env["stock.move"]
+    products = env["product.product"].search([("is_storable", "=", True)])
+    fixed_moves = 0
+    skipped_products = 0
+    for product in products:
+        if product.cost_method not in ("fifo", "average"):
+            continue
+        if float_compare(product.qty_available, 0.0, precision_rounding=product.uom_id.rounding) <= 0:
+            continue
+        if float_compare(product.total_value, 0.0, precision_rounding=product.cost_currency_id.rounding) > 0:
+            continue
+        if float_compare(product.standard_price, 0.0, precision_rounding=product.cost_currency_id.rounding) <= 0:
+            skipped_products += 1
+            continue
+
+        # Only fix products that have at least one done inter-company outgoing move.
+        has_interco_out = StockMove.search_count([
+            ("product_id", "=", product.id),
+            ("is_out", "=", True),
+            ("state", "=", "done"),
+            ("sale_line_id.order_id.is_intercompany", "=", True),
+        ])
+        if not has_interco_out:
+            continue
+
+        incoming_move = StockMove.search([
+            ("product_id", "=", product.id),
+            ("is_in", "=", True),
+            ("state", "=", "done"),
+            ("value", "=", 0.0),
+        ], order="date, id", limit=1)
+        if not incoming_move or ProductValue.search_count([("move_id", "=", incoming_move.id)]):
+            continue
+
+        new_value = incoming_move.product_qty * product.standard_price
+        ProductValue.create({
+            "product_id": product.id,
+            "move_id": incoming_move.id,
+            "value": new_value,
+            "date": incoming_move.date,
+            "description": _(
+                "Migration 1.2.0: restored valuation to %(price)s per unit for intercompany transfers",
+                price=product.standard_price,
+            ),
+        })
+        fixed_moves += 1
+
+    if fixed_moves:
+        _logger.info("Fixed zero-valued stock for %s intercompany product(s).", fixed_moves)
+    if skipped_products:
+        _logger.info(
+            "Skipped %s product(s) with zero total value and zero standard price (no reference cost).",
+            skipped_products,
+        )
+
+
 def post_init_hook(env):
     """Run all setup steps after the module is installed."""
     _post_init_setup_categories(env)
     _assign_bom_operations(env)
     _enable_delivery_receipt_sync(env)
     _fix_intercompany_purchase_journals(env)
+    _fix_zero_valued_intercompany_stock(env)
