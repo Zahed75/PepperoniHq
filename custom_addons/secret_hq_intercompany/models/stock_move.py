@@ -1,4 +1,4 @@
-from odoo import models
+from odoo import models, _
 from odoo.tools.float_utils import float_compare
 from .purchase_order import _find_company_from_partner
 
@@ -7,6 +7,10 @@ class StockMove(models.Model):
     _inherit = "stock.move"
 
     def _action_done(self, cancel_backorder=False):
+        # For inter-company outgoing moves, fix zero-valued source stock before
+        # validation so FIFO/AVCO recalculation does not collapse the seller's
+        # standard price to zero.
+        self._fix_intercompany_source_valuation()
         # For inter-company receipts, snap the PO line price to the vendor's
         # current product cost before Odoo values the stock move. This ensures
         # the outlet receives at the latest parent/outlet cost even if it
@@ -19,6 +23,63 @@ class StockMove(models.Model):
         self._sync_intercompany_sale_prices()
         self._sync_intercompany_standard_price()
         return res
+
+    def _fix_intercompany_source_valuation(self):
+        """Revalue zero-cost incoming stock before inter-company deliveries.
+
+        For FIFO / AVCO products an outgoing move is valued from the remaining
+        value of previous incoming moves.  If the initial stock was brought in at
+        zero value (e.g. an inventory adjustment before the cost was set), the
+        seller's standard price drops to zero after the delivery and all future
+        inter-company transfers are also valued at zero.
+
+        We detect this situation for inter-company outgoing moves and create a
+        `product.value` revaluation record on the earliest zero-valued incoming
+        move, using the product's current standard price as the unit cost.  This
+        fixes the seller's stock valuation before the delivery consumes it.
+        """
+        ProductValue = self.env["product.value"]
+        for move in self:
+            if not move._is_out() or not move.sale_line_id or not move.product_id or not move.company_id:
+                continue
+            sale_order = move.sale_line_id.order_id
+            if not sale_order.is_intercompany:
+                continue
+            product = move.product_id.with_company(move.company_id).sudo()
+            if product.cost_method not in ("fifo", "average"):
+                continue
+            # Already valued; nothing to fix.
+            if float_compare(product.total_value, 0.0, precision_rounding=product.cost_currency_id.rounding) > 0:
+                continue
+            # No reference price available to restore the valuation.
+            if float_compare(product.standard_price, 0.0, precision_rounding=product.cost_currency_id.rounding) <= 0:
+                continue
+            # Find the earliest done incoming move with zero value for this product.
+            incoming_move = self.env["stock.move"].search([
+                ("product_id", "=", product.id),
+                ("company_id", "=", move.company_id.id),
+                ("is_in", "=", True),
+                ("state", "=", "done"),
+                ("value", "=", 0.0),
+            ], order="date, id", limit=1)
+            if not incoming_move:
+                continue
+            # Only fix once per move to avoid duplicate revaluation layers.
+            existing_value = ProductValue.search_count([("move_id", "=", incoming_move.id)])
+            if existing_value:
+                continue
+            new_value = incoming_move.product_qty * product.standard_price
+            ProductValue.create({
+                "product_id": product.id,
+                "move_id": incoming_move.id,
+                "value": new_value,
+                "date": incoming_move.date,
+                "description": _(
+                    "Inter-company valuation correction: restored cost to %(price)s per unit before %(reference)s",
+                    price=product.standard_price,
+                    reference=move.reference or move.name,
+                ),
+            })
 
     def _get_purchase_vendor_company(self, purchase):
         """Return the res.company whose partner is the PO vendor."""
