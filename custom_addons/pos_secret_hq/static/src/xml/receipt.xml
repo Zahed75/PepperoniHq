@@ -2,6 +2,20 @@
 <templates id="template" xml:space="preserve">
 
     <t t-name="pos_secret_hq.OrderReceiptReference" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <!-- Bangladesh tax header shown immediately under the standard header. -->
+        <xpath expr="//div[hasclass('pos-receipt')]" position="attributes">
+            <attribute name="class">pos-receipt p-2 pos-secret-hq-receipt</attribute>
+        </xpath>
+
+        <xpath expr="//ReceiptHeader" position="after">
+            <div class="secret-hq-receipt-legal-header text-center small pt-2">
+                <div class="fw-bold">Government of the People's Republic of Bangladesh</div>
+                <div>National Board of Revenue, Dhaka</div>
+                <div>Mushak 6.3 Rule 40 (1) Clause Ga &amp; Cha</div>
+                <div class="pt-1">BIN: 001620387 - 0101</div>
+            </div>
+        </xpath>
+
         <!-- Show reference number next to non-cash payment lines on the receipt. -->
         <xpath expr="//div[hasclass('paymentlines')]" position="replace">
             <div class="paymentlines text-start pt-1" t-foreach="paymentLines" t-as="line" t-key="line_index">
@@ -12,6 +26,14 @@
                 <div t-if="line.reference_number" class="reference-line small text-muted" style="font-size: 85%;">
                     Ref: <t t-esc="line.reference_number"/>
                 </div>
+            </div>
+        </xpath>
+
+        <!-- Hardcoded footer with BILL PAID and thank you message. -->
+        <xpath expr="//div[hasclass('after-footer')]" position="before">
+            <div class="secret-hq-receipt-legal-footer text-center pt-3">
+                <div class="fw-bold text-uppercase">BILL PAID</div>
+                <div class="small">Thank You For Coming &amp; We Look Forward To Serve You Again</div>
             </div>
         </xpath>
     </t>
