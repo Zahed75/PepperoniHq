@@ -441,3 +441,4 @@ def post_init_hook(env):
     _enable_delivery_receipt_sync(env)
     _fix_intercompany_purchase_journals(env)
     _fix_zero_valued_intercompany_stock(env)
+    env["res.company"]._ensure_company_defaults()
