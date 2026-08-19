@@ -78,3 +78,120 @@ class ResCompany(models.Model):
                 if company_norm in partner_norm or partner_norm in company_norm:
                     return rec
         return False
+
+    @api.model
+    def _ensure_company_defaults(self):
+        """Create missing journals/payment methods required by res.config.settings.
+
+        This is a safety net.  When a company chart of accounts is reinstalled,
+        a database is restored from another environment, or journals are deleted,
+        Odoo's Settings form will refuse to save because several required fields
+        become empty.  This method recreates/links the bare minimum.
+        """
+        import re
+
+        for company in self.search([]):
+            # 1. Tax return journal (required when has_chart_of_accounts is True)
+            if company.chart_template:
+                tax_journal = self.env["account.journal"].with_company(company).search([
+                    ("company_id", "=", company.id),
+                    ("type", "=", "general"),
+                    "|", "|", "|",
+                    ("name", "ilike", "tax return"),
+                    ("name", "ilike", "tax_return"),
+                    ("code", "ilike", "tax"),
+                    ("code", "=", "TAXRET"),
+                ], limit=1, order="id desc")
+                if not tax_journal:
+                    tax_journal = self.env["account.journal"].with_company(company).create({
+                        "name": "Tax Return",
+                        "code": "TAXRET",
+                        "type": "general",
+                        "company_id": company.id,
+                    })
+                company.account_tax_return_journal_id = tax_journal
+
+            # 2. Intercompany purchase journal (required when intercompany bills enabled)
+            if company.intercompany_generate_bills_refund and not company.intercompany_purchase_journal_id:
+                purchase_journal = self.env["account.journal"].with_company(company).search([
+                    ("company_id", "=", company.id),
+                    ("type", "=", "purchase"),
+                ], limit=1, order="id desc")
+                if not purchase_journal:
+                    purchase_journal = self.env["account.journal"].with_company(company).create({
+                        "name": "Purchase Journal",
+                        "code": "PO",
+                        "type": "purchase",
+                        "company_id": company.id,
+                    })
+                company.intercompany_purchase_journal_id = purchase_journal
+
+        # 3. POS payment methods (required when pos_company_has_template is True)
+        name_map = {
+            "bKash": "Bkash",
+            "Nagad": "Nagad",
+            "SSL Online": "SSL Online",
+            "foodpanda": "Foodpanda",
+            "PathaoPay": "PathaoPay",
+            "TAP": "TAP",
+            "UCB": "POS - UCB",
+            "PBL": "POS - PBL",
+            "EBL": "POS - EBL",
+            "City": "POS - City Bank",
+            "City Bank": "POS - City Bank",
+        }
+        configs = self.env["pos.config"].search([("payment_method_ids", "=", False)])
+        for config in configs:
+            company = config.company_id
+            if not company:
+                continue
+            methods_to_add = []
+            for journal in self.env["account.journal"].with_company(company).search([
+                ("company_id", "=", company.id),
+                ("type", "=", "bank"),
+                ("name", "ilike", "POS"),
+            ]):
+                name = journal.name
+                name = re.sub(r"_(?:[A-Z0-9-]+)_Journal$", "", name)
+                name = re.sub(r"^POS_", "", name)
+                name = name.replace("_", " ").strip()
+                method_name = None
+                for key, val in name_map.items():
+                    if key.lower() in name.lower():
+                        method_name = val
+                        break
+                method_name = method_name or name or journal.name
+                existing = self.env["pos.payment.method"].with_company(company).search([
+                    ("company_id", "=", company.id),
+                    ("name", "=", method_name),
+                ], limit=1)
+                method = existing or self.env["pos.payment.method"].with_company(company).create({
+                    "name": method_name,
+                    "journal_id": journal.id,
+                    "company_id": company.id,
+                })
+                methods_to_add.append(method.id)
+            cash_journal = self.env["account.journal"].with_company(company).search([
+                ("company_id", "=", company.id),
+                ("type", "=", "cash"),
+                ("name", "ilike", "POS"),
+            ], limit=1) or self.env["account.journal"].with_company(company).search([
+                ("company_id", "=", company.id),
+                ("type", "=", "cash"),
+            ], limit=1)
+            if cash_journal:
+                existing_cash = self.env["pos.payment.method"].with_company(company).search([
+                    ("company_id", "=", company.id),
+                    ("name", "=", "POS Cash"),
+                    ("journal_id", "=", cash_journal.id),
+                ], limit=1)
+                cash_method = existing_cash or self.env["pos.payment.method"].with_company(company).create({
+                    "name": "POS Cash",
+                    "journal_id": cash_journal.id,
+                    "company_id": company.id,
+                })
+                methods_to_add.append(cash_method.id)
+            if methods_to_add:
+                config.payment_method_ids = [(4, m) for m in methods_to_add]
+
+        return True

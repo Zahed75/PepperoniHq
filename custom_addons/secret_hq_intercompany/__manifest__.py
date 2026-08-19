@@ -21,6 +21,7 @@
         "views/sale_order_views.xml",
         "data/account_reports.xml",
         "data/mrp_master_data.xml",
+        "data/ir_cron.xml",
     ],
     "installable": True,
     "application": False,
