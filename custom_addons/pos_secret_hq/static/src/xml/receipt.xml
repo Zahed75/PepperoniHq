@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates id="template" xml:space="preserve">
 
+    <!-- Replace the POS config logo with the Peporoni brand logo and add the
+         Secret Recipe name in bold underneath it. -->
+    <t t-name="pos_secret_hq.ReceiptHeader" t-inherit="point_of_sale.ReceiptHeader" t-inherit-mode="extension">
+        <xpath expr="//img[@alt='Logo']" position="replace">
+            <img src="/pos_secret_hq/static/images/Peporoni.png" alt="Pepperoni Logo" class="pos-receipt-logo"/>
+            <div class="text-center fw-bold" style="font-size: 90%;">Secret Recipe</div>
+        </xpath>
+    </t>
+
     <t t-name="pos_secret_hq.OrderReceiptReference" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
         <!-- Bangladesh tax header shown immediately under the standard header. -->
         <xpath expr="//div[hasclass('pos-receipt')]" position="attributes">

@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!--
+            Discount & Loyalty promo codes used as quick buttons on the POS
+            discount screen. All programs are shared across companies and use
+            the company currency (BDT).
+        -->
+
+        <record id="discount_user_defined" model="loyalty.program">
+            <field name="name">USER DEFINED DISCOUNT</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_user_defined_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_user_defined"/>
+            <field name="mode">with_code</field>
+            <field name="code">USER_DEFINED</field>
+        </record>
+        <record id="discount_user_defined_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_user_defined"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">1</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_employee_15" model="loyalty.program">
+            <field name="name">EMPLOYEE DISCOUNT 15%</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_employee_15_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_employee_15"/>
+            <field name="mode">with_code</field>
+            <field name="code">EMP15</field>
+        </record>
+        <record id="discount_employee_15_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_employee_15"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">15</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_city_gem" model="loyalty.program">
+            <field name="name">City Gem Discount</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_city_gem_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_city_gem"/>
+            <field name="mode">with_code</field>
+            <field name="code">CITYGEM</field>
+        </record>
+        <record id="discount_city_gem_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_city_gem"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">10</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_robi_elite" model="loyalty.program">
+            <field name="name">Robi Elite 12%Off</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_robi_elite_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_robi_elite"/>
+            <field name="mode">with_code</field>
+            <field name="code">ROBI12</field>
+        </record>
+        <record id="discount_robi_elite_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_robi_elite"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">12</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_daraz_8" model="loyalty.program">
+            <field name="name">DARAZ 8% OFF</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_daraz_8_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_daraz_8"/>
+            <field name="mode">with_code</field>
+            <field name="code">DARAZ8</field>
+        </record>
+        <record id="discount_daraz_8_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_daraz_8"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">8</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_tara_platinum" model="loyalty.program">
+            <field name="name">TARA Platinum Credit Cards 12% Discount</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_tara_platinum_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_tara_platinum"/>
+            <field name="mode">with_code</field>
+            <field name="code">TARA12</field>
+        </record>
+        <record id="discount_tara_platinum_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_tara_platinum"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">12</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_foodpanda_10" model="loyalty.program">
+            <field name="name">FOOD PANDA 10%</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_foodpanda_10_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_foodpanda_10"/>
+            <field name="mode">with_code</field>
+            <field name="code">FP10</field>
+        </record>
+        <record id="discount_foodpanda_10_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_foodpanda_10"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">10</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_city_bank_10" model="loyalty.program">
+            <field name="name">CITY BANK CARD HOLDER 10% OFF</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_city_bank_10_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_city_bank_10"/>
+            <field name="mode">with_code</field>
+            <field name="code">CITYBANK10</field>
+        </record>
+        <record id="discount_city_bank_10_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_city_bank_10"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">10</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_kris_10" model="loyalty.program">
+            <field name="name">Kris 10% Off</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_kris_10_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_kris_10"/>
+            <field name="mode">with_code</field>
+            <field name="code">KRIS10</field>
+        </record>
+        <record id="discount_kris_10_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_kris_10"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">10</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_otobi_employee_12" model="loyalty.program">
+            <field name="name">Otobi Employee Discount 12%</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_otobi_employee_12_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_otobi_employee_12"/>
+            <field name="mode">with_code</field>
+            <field name="code">OTOBIE12</field>
+        </record>
+        <record id="discount_otobi_employee_12_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_otobi_employee_12"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">12</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_otobi_mgmt_15" model="loyalty.program">
+            <field name="name">Otobi Management Discount 15%</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_otobi_mgmt_15_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_otobi_mgmt_15"/>
+            <field name="mode">with_code</field>
+            <field name="code">OTOBIM15</field>
+        </record>
+        <record id="discount_otobi_mgmt_15_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_otobi_mgmt_15"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">15</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_website_10" model="loyalty.program">
+            <field name="name">Website 10% Discount</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_website_10_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_website_10"/>
+            <field name="mode">with_code</field>
+            <field name="code">WEB10</field>
+        </record>
+        <record id="discount_website_10_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_website_10"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">10</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_happy_hour_15" model="loyalty.program">
+            <field name="name">HAPPY HOUR 15% DISCOUNT</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_happy_hour_15_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_happy_hour_15"/>
+            <field name="mode">with_code</field>
+            <field name="code">HAPPY15</field>
+        </record>
+        <record id="discount_happy_hour_15_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_happy_hour_15"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">15</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_fathers_day_15" model="loyalty.program">
+            <field name="name">Father's Day 15% Off</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_fathers_day_15_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_fathers_day_15"/>
+            <field name="mode">with_code</field>
+            <field name="code">FATHER15</field>
+        </record>
+        <record id="discount_fathers_day_15_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_fathers_day_15"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">15</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_coupon_50" model="loyalty.program">
+            <field name="name">Coupon Discount</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_coupon_50_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_coupon_50"/>
+            <field name="mode">with_code</field>
+            <field name="code">COUPON50</field>
+        </record>
+        <record id="discount_coupon_50_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_coupon_50"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">50</field>
+            <field name="discount_mode">per_order</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+        <record id="discount_nc" model="loyalty.program">
+            <field name="name">NC</field>
+            <field name="program_type">promo_code</field>
+            <field name="trigger">with_code</field>
+            <field name="company_id" eval="False"/>
+            <field name="currency_id" ref="base.BDT"/>
+        </record>
+        <record id="discount_nc_rule" model="loyalty.rule">
+            <field name="program_id" ref="pos_secret_hq.discount_nc"/>
+            <field name="mode">with_code</field>
+            <field name="code">NC</field>
+        </record>
+        <record id="discount_nc_reward" model="loyalty.reward">
+            <field name="program_id" ref="pos_secret_hq.discount_nc"/>
+            <field name="reward_type">discount</field>
+            <field name="discount">100</field>
+            <field name="discount_mode">percent</field>
+            <field name="discount_applicability">order</field>
+        </record>
+
+    </data>
+</odoo>
