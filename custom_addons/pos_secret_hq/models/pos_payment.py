@@ -30,7 +30,6 @@ class PosPayment(models.Model):
             "currency_id",
             "company_id",
             "session_id",
-            "credit_customer",
         ]
 
     def write(self, vals):
