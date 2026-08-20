@@ -80,6 +80,125 @@ class ResCompany(models.Model):
         return False
 
     @api.model
+    def _ensure_pos_product_income_accounts(self):
+        """Assign default income accounts to POS products missing them.
+
+        After a COA re-import or database restore, many shared product templates
+        end up with an empty property_account_income_id.  POS orders then fail
+        with "Please define income account for this product" and sessions cannot
+        be closed.  This method fills the gap using the POS category name.
+        """
+        Account = self.env["account.account"]
+        Template = self.env["product.template"]
+
+        # Heuristic: map POS category names to standard income account codes.
+        beverage_codes = ("401002",)
+        food_codes = ("401003",)
+        retail_codes = ("401004",)
+        beverage_keywords = (
+            "beverage", "ice-cream", "coffee", "soft drinks", "hot chocolate",
+            "frappuccino", "iced drinks", "tea", "mojito", "lemonade",
+            "milkshake", "smoothie", "water",
+        )
+        retail_keywords = (
+            "add-ons", "add-ons & charges", "packaged retail", "new year",
+            "free items", "corporate packages", "vouchers", "general",
+            "gift card", "merchandise",
+        )
+
+        companies = self.search([("chart_template", "!=", False)])
+        # Cache accounts per company.
+        account_cache = {}
+        for company in companies:
+            account_cache[company.id] = {}
+            for code in beverage_codes + food_codes + retail_codes:
+                acc = Account.with_company(company).search([
+                    ("code", "=", code),
+                    ("account_type", "=", "income"),
+                ], limit=1)
+                if acc:
+                    account_cache[company.id][code] = acc
+
+        # Learn category->account mapping from products that already have accounts.
+        existing_mapping = {}
+        existing_templates = Template.search([
+            ("available_in_pos", "=", True),
+            ("property_account_income_id", "!=", False),
+        ])
+        for tmpl in existing_templates:
+            for categ in tmpl.pos_categ_ids:
+                for company in companies:
+                    acc = tmpl.with_company(company).property_account_income_id
+                    if acc:
+                        existing_mapping[(company.id, categ.id)] = acc
+
+        missing_templates = Template.search([
+            ("available_in_pos", "=", True),
+            ("property_account_income_id", "=", False),
+        ])
+        for tmpl in missing_templates:
+            pos_categs = tmpl.pos_categ_ids
+            if not pos_categs:
+                continue
+            categ_name = (pos_categs[0].name or "").lower()
+
+            # Resolve account code for this category.
+            account_code = None
+            if any(kw in categ_name for kw in beverage_keywords):
+                account_code = beverage_codes[0]
+            elif any(kw in categ_name for kw in retail_keywords):
+                account_code = retail_codes[0]
+            else:
+                account_code = food_codes[0]
+
+            for company in companies:
+                acc = existing_mapping.get((company.id, pos_categs[0].id)) or account_cache.get(company.id, {}).get(account_code)
+                if not acc:
+                    continue
+                tmpl.with_company(company).property_account_income_id = acc
+
+    @api.model
+    def _ensure_partner_receivable_payable(self):
+        """Assign default AR/AP accounts to commercial partners missing them.
+
+        Missing receivable/payable accounts cause "Missing required fields"
+        errors whenever a contact is used on invoices, payments or POS orders.
+        """
+        Account = self.env["account.account"]
+        Partner = self.env["res.partner"]
+
+        companies = self.search([("chart_template", "!=", False)])
+        # Cache AR/AP accounts per company.
+        account_cache = {}
+        for company in companies:
+            account_cache[company.id] = {}
+            for code, acc_type in (("102001", "asset_receivable"), ("201001", "liability_payable")):
+                acc = Account.with_company(company).search([
+                    ("code", "=", code),
+                    ("account_type", "=", acc_type),
+                ], limit=1)
+                if acc:
+                    account_cache[company.id][code] = acc
+
+        partners = Partner.search([
+            "|",
+            ("is_company", "=", True),
+            ("parent_id", "=", False),
+            "|",
+            ("property_account_receivable_id", "=", False),
+            ("property_account_payable_id", "=", False),
+        ])
+        for partner in partners:
+            for company in companies:
+                cache = account_cache.get(company.id, {})
+                ar_acc = cache.get("102001")
+                ap_acc = cache.get("201001")
+                if not ar_acc or not ap_acc:
+                    continue
+                partner.with_company(company).property_account_receivable_id = ar_acc
+                partner.with_company(company).property_account_payable_id = ap_acc
+
+    @api.model
     def _ensure_company_defaults(self):
         """Create missing journals/payment methods and core configuration values.
 
@@ -97,6 +216,12 @@ class ResCompany(models.Model):
         for precision in self.env["decimal.precision"].sudo().search([("name", "in", precision_names)]):
             if precision.digits < 4:
                 precision.digits = 4
+
+        # 1. Fix missing income accounts on POS products and AR/AP on partners.
+        # These properties are required for POS orders and session closing, and
+        # they are frequently lost after COA re-imports or database restores.
+        self._ensure_pos_product_income_accounts()
+        self._ensure_partner_receivable_payable()
 
         for company in self.search([]):
             # 1. Tax return journal (required when has_chart_of_accounts is True)
@@ -119,7 +244,16 @@ class ResCompany(models.Model):
                     })
                 company.account_tax_return_journal_id = tax_journal
 
-            # 2. Intercompany purchase journal (required when intercompany bills enabled)
+            # 2. Default POS receivable account (required to close POS sessions)
+            if company.chart_template and not company.account_default_pos_receivable_account_id:
+                ar_account = self.env["account.account"].with_company(company).search([
+                    ("code", "=", "102001"),
+                    ("account_type", "=", "asset_receivable"),
+                ], limit=1)
+                if ar_account:
+                    company.account_default_pos_receivable_account_id = ar_account
+
+            # 3. Intercompany purchase journal (required when intercompany bills enabled)
             if company.intercompany_generate_bills_refund and not company.intercompany_purchase_journal_id:
                 purchase_journal = self.env["account.journal"].with_company(company).search([
                     ("company_id", "=", company.id),
