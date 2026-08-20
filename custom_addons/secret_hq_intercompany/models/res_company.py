@@ -81,7 +81,7 @@ class ResCompany(models.Model):
 
     @api.model
     def _ensure_company_defaults(self):
-        """Create missing journals/payment methods required by res.config.settings.
+        """Create missing journals/payment methods and core configuration values.
 
         This is a safety net.  When a company chart of accounts is reinstalled,
         a database is restored from another environment, or journals are deleted,
@@ -89,6 +89,14 @@ class ResCompany(models.Model):
         become empty.  This method recreates/links the bare minimum.
         """
         import re
+
+        # 0. Ensure UoM decimal precision is high enough for gram/kilogram
+        # conversions.  A precision of 2 rounds 1 g -> 0.00 kg and breaks
+        # recipes, stock moves, and POS/kitchen operations.
+        precision_names = ("Product Unit", "Stock Weight", "Volume")
+        for precision in self.env["decimal.precision"].sudo().search([("name", "in", precision_names)]):
+            if precision.digits < 4:
+                precision.digits = 4
 
         for company in self.search([]):
             # 1. Tax return journal (required when has_chart_of_accounts is True)
