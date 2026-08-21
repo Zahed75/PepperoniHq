@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="pos_secret_hq.PartnerList" t-inherit="point_of_sale.PartnerList" t-inherit-mode="extension">
+        <xpath expr="//button[contains(@class, 'btn-primary') and @title='Add a customer']" position="after">
+            <button class="btn btn-warning btn-lg lh-lg me-2 credit-customer-filter"
+                    t-on-click="() => this.toggleCreditCustomerFilter()"
+                    t-att-class="{ 'active': state.creditFilterActive }"
+                    title="Show only credit customers">
+                <i class="fa fa-credit-card me-1"/>
+                <t t-if="state.creditFilterActive">Show All</t>
+                <t t-else="">Credit Customer</t>
+            </button>
+        </xpath>
+    </t>
+
+</templates>
