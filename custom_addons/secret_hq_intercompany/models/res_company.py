@@ -81,49 +81,82 @@ class ResCompany(models.Model):
 
     @api.model
     def _ensure_pos_product_accounts(self):
-        """Assign default income and expense accounts to POS products missing them.
+        """Assign default income and expense accounts to products missing them.
 
         After a COA re-import or database restore, many shared product templates
         end up with empty property_account_income_id / property_account_expense_id.
         POS orders then fail with "Please define income account for this product"
         and sessions cannot be closed because stock moves have no expense account.
-        This method fills the gap using the POS category name.
+
+        This method:
+          1. Sets category default income/expense accounts so new products inherit
+             correct accounts.
+          2. Fills income/expense accounts on POS-enabled products.
+          3. Fills expense accounts on storable real-time products (raw materials,
+             ingredients, packaging) that are sold through POS combos/BOMs.
+        Classification is based on the POS category, product category, or product
+        name, falling back to food accounts.
         """
         Account = self.env["account.account"]
         Template = self.env["product.template"]
+        Category = self.env["product.category"]
 
-        # Heuristic: map POS category names to standard income/expense account codes.
         beverage_income = "401002"
         food_income = "401003"
         retail_income = "401004"
         beverage_expense = "501002"
         food_expense = "501001"
         retail_expense = "501004"
+        all_codes = {beverage_income, food_income, retail_income, beverage_expense, food_expense, retail_expense}
+
         beverage_keywords = (
             "beverage", "ice-cream", "coffee", "soft drinks", "hot chocolate",
-            "frappuccino", "iced drinks", "tea", "mojito", "lemonade",
+            "frappuccino", "iced drinks", "iced tea", "tea", "mojito", "lemonade",
             "milkshake", "smoothie", "water",
         )
         retail_keywords = (
             "add-ons", "add-ons & charges", "packaged retail", "new year",
             "free items", "corporate packages", "vouchers", "general",
-            "gift card", "merchandise",
+            "gift card", "merchandise", "napkin", "tissue", "cup", "lid",
+            "banner", "spray", "toper", "foil", "packaging", "supplies", "accessories",
         )
-        all_codes = {beverage_income, food_income, retail_income, beverage_expense, food_expense, retail_expense}
 
         companies = self.search([("chart_template", "!=", False)])
+
+        def _account_for_code(company, code):
+            account_type = "income" if code.startswith("4") else "expense_direct_cost"
+            return Account.with_company(company).search([
+                ("code", "=", code),
+                ("account_type", "=", account_type),
+            ], limit=1)
+
         # Cache accounts per company.
         account_cache = {}
         for company in companies:
-            account_cache[company.id] = {}
-            for code in all_codes:
-                account_type = "income" if code.startswith("4") else "expense_direct_cost"
-                acc = Account.with_company(company).search([
-                    ("code", "=", code),
-                    ("account_type", "=", account_type),
-                ], limit=1)
-                if acc:
-                    account_cache[company.id][code] = acc
+            account_cache[company.id] = {
+                beverage_income: _account_for_code(company, beverage_income),
+                food_income: _account_for_code(company, food_income),
+                retail_income: _account_for_code(company, retail_income),
+                beverage_expense: _account_for_code(company, beverage_expense),
+                food_expense: _account_for_code(company, food_expense),
+                retail_expense: _account_for_code(company, retail_expense),
+            }
+
+        def _codes_for_name(name):
+            name = (name or "").lower()
+            if any(kw in name for kw in beverage_keywords):
+                return beverage_income, beverage_expense
+            if any(kw in name for kw in retail_keywords):
+                return retail_income, retail_expense
+            return food_income, food_expense
+
+        def _codes_for_template(tmpl):
+            # Prefer POS category, then product category, then product name.
+            if tmpl.pos_categ_ids:
+                return _codes_for_name(tmpl.pos_categ_ids[0].name)
+            if tmpl.categ_id:
+                return _codes_for_name(tmpl.categ_id.name)
+            return _codes_for_name(tmpl.name)
 
         # Learn category->account mapping from products that already have accounts.
         existing_income = {}
@@ -143,14 +176,22 @@ class ResCompany(models.Model):
                         if acc:
                             mapping[(company.id, categ.id)] = acc
 
-        def _codes_for_category(categ_name):
-            categ_name = (categ_name or "").lower()
-            if any(kw in categ_name for kw in beverage_keywords):
-                return beverage_income, beverage_expense
-            if any(kw in categ_name for kw in retail_keywords):
-                return retail_income, retail_expense
-            return food_income, food_expense
+        # 1. Category defaults.
+        for categ in Category.search([]):
+            income_code, expense_code = _codes_for_name(categ.name)
+            for company in companies:
+                cache = account_cache[company.id]
+                categ_with_company = categ.with_company(company)
+                if not categ_with_company.property_account_income_categ_id:
+                    acc = cache.get(income_code)
+                    if acc:
+                        categ_with_company.property_account_income_categ_id = acc
+                if not categ_with_company.property_account_expense_categ_id:
+                    acc = cache.get(expense_code)
+                    if acc:
+                        categ_with_company.property_account_expense_categ_id = acc
 
+        # 2. POS-enabled products.
         missing_templates = Template.search([
             ("available_in_pos", "=", True),
             "|",
@@ -158,23 +199,44 @@ class ResCompany(models.Model):
             ("property_account_expense_id", "=", False),
         ])
         for tmpl in missing_templates:
-            pos_categs = tmpl.pos_categ_ids
-            if not pos_categs:
-                continue
-            categ = pos_categs[0]
-            income_code, expense_code = _codes_for_category(categ.name)
-
+            income_code, expense_code = _codes_for_template(tmpl)
             for company in companies:
+                cache = account_cache[company.id]
                 # Income
                 if not tmpl.with_company(company).property_account_income_id:
-                    acc = existing_income.get((company.id, categ.id)) or account_cache[company.id].get(income_code)
+                    existing = existing_income.get((company.id, tmpl.pos_categ_ids[:1].id))
+                    acc = existing or cache.get(income_code)
                     if acc:
                         tmpl.with_company(company).property_account_income_id = acc
                 # Expense (COGS)
                 if not tmpl.with_company(company).property_account_expense_id:
-                    acc = existing_expense.get((company.id, categ.id)) or account_cache[company.id].get(expense_code)
+                    existing = existing_expense.get((company.id, tmpl.pos_categ_ids[:1].id))
+                    acc = existing or cache.get(expense_code)
                     if acc:
                         tmpl.with_company(company).property_account_expense_id = acc
+
+        # 3. Storable real-time products missing expense accounts.  These are
+        # often raw materials / ingredients / packaging used in POS combos or BOMs
+        # and are not themselves available_in_pos, but their stock moves generate
+        # COGS entries during session closing.
+        storable_templates = Template.search([
+            ("is_storable", "=", True),
+            ("valuation", "=", "real_time"),
+            ("property_account_expense_id", "=", False),
+        ])
+        for tmpl in storable_templates:
+            income_code, expense_code = _codes_for_template(tmpl)
+            for company in companies:
+                cache = account_cache[company.id]
+                if not tmpl.with_company(company).property_account_expense_id:
+                    acc = cache.get(expense_code)
+                    if acc:
+                        tmpl.with_company(company).property_account_expense_id = acc
+                # Income too, in case the product is ever sold directly.
+                if not tmpl.with_company(company).property_account_income_id:
+                    acc = cache.get(income_code)
+                    if acc:
+                        tmpl.with_company(company).property_account_income_id = acc
 
     @api.model
     def _ensure_partner_receivable_payable(self):
