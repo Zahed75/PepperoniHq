@@ -44,8 +44,11 @@
             <span t-out="formatCurrency(order.priceIncl)" class="pos-receipt-right-align font-monospace"/>
         </xpath>
 
-        <!-- Hardcoded footer with BILL PAID and thank you message. -->
+        <!-- Footer status: UNPAID on pro forma bills, PAID on finalized receipts. -->
         <xpath expr="//div[hasclass('after-footer')]" position="before">
+            <div t-if="props.basic_receipt" class="secret-hq-receipt-legal-footer text-center pt-3">
+                <div class="fw-bold text-uppercase">BILL UNPAID</div>
+            </div>
             <div t-if="!props.basic_receipt and order.finalized" class="secret-hq-receipt-legal-footer text-center pt-3">
                 <div class="fw-bold text-uppercase">BILL PAID</div>
                 <div class="small">Thank You For Coming &amp; We Look Forward To Serve You Again</div>
