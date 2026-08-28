@@ -5,7 +5,7 @@
          Secret Recipe name in bold underneath it. -->
     <t t-name="pos_secret_hq.ReceiptHeader" t-inherit="point_of_sale.ReceiptHeader" t-inherit-mode="extension">
         <xpath expr="//img[@alt='Logo']" position="replace">
-            <img src="/pos_secret_hq/static/images/Peporoni.png" alt="Pepperoni Logo" class="pos-receipt-logo"/>
+            <img src="/pos_secret_hq/static/images/newLogo.png" alt="Pepperoni Logo" class="pos-receipt-logo"/>
             <div class="text-center fw-bold" style="font-size: 90%;">Secret Recipe</div>
         </xpath>
     </t>
@@ -46,7 +46,7 @@
 
         <!-- Hardcoded footer with BILL PAID and thank you message. -->
         <xpath expr="//div[hasclass('after-footer')]" position="before">
-            <div class="secret-hq-receipt-legal-footer text-center pt-3">
+            <div t-if="!props.basic_receipt and order.finalized" class="secret-hq-receipt-legal-footer text-center pt-3">
                 <div class="fw-bold text-uppercase">BILL PAID</div>
                 <div class="small">Thank You For Coming &amp; We Look Forward To Serve You Again</div>
             </div>
