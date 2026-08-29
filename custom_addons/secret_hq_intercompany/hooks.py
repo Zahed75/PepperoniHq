@@ -191,32 +191,58 @@ def _find_or_create_department_workcenters(env):
 
 
 def _archive_duplicate_workcenters(env):
-    """Archive obsolete / duplicate workcenters created by earlier module versions."""
-    Workcenter = env["mrp.workcenter"].with_context(active_test=True)
+    """Archive obsolete / duplicate workcenters, keeping exactly 3 canonical ones.
+
+    We keep one workcenter per canonical code (WC-BAKERY, WC-ICING, WC-HOT).
+    The keeper is preferred in this order:
+      1. Active and already under Production Unit.
+      2. Active, regardless of company.
+      3. Any remaining record.
+    All other matching workcenters (same code or same canonical name) are
+    archived, including duplicates created by earlier module versions or
+    database restores.
+    """
+    Workcenter = env["mrp.workcenter"].with_context(active_test=False)
+    production_unit = _get_production_unit_company(env)
+    target_company_id = production_unit.id if production_unit else False
+
     # The old generic workcenter replaced by the department centers.
     old_wc = env.ref("secret_hq_intercompany.workcenter_main_production", raise_if_not_found=False)
     if old_wc:
-        old_wc.write({"active": False})
+        try:
+            old_wc.write({"active": False})
+        except Exception:
+            _logger.warning("Could not archive old main production workcenter.", exc_info=True)
 
-    # If both a canonical production workcenter and a plain duplicate exist,
-    # archive the plain one.  Also remove the previously-created Beverage Bar.
-    name_pairs = [
-        ("Bakery Production", ["Bakery", "Bakery Production Line"]),
-        ("Icing & Decoration", ["Icing", "Icing and Decoration"]),
-        ("Hot Meal Production", ["Hot Meal", "Hot Meal Line"]),
+    canonical_wcs = [
+        ("WC-BAKERY", "Bakery Production"),
+        ("WC-ICING", "Icing & Decoration"),
+        ("WC-HOT", "Hot Meal Production"),
     ]
+
     archived_names = []
-    for canonical_name, dup_names in name_pairs:
-        canonical = Workcenter.search([("name", "=", canonical_name)], limit=1)
-        if not canonical:
+    for code, name in canonical_wcs:
+        candidates = Workcenter.search(["|", ("code", "=", code), ("name", "=", name)])
+        if not candidates:
             continue
-        duplicates = Workcenter.search([
-            ("name", "in", dup_names),
-            ("id", "!=", canonical.id),
-        ])
-        if duplicates:
-            duplicates.write({"active": False})
-            archived_names.extend(duplicates.mapped("name"))
+
+        # Prefer Production Unit + active, then active, then any.
+        keep = candidates.filtered(lambda wc: wc.active and wc.company_id.id == target_company_id)
+        if not keep:
+            keep = candidates.filtered(lambda wc: wc.active)
+        if not keep:
+            keep = candidates[:1]
+        keep = keep[0]
+
+        # Ensure canonical values on the keeper.
+        if keep.code != code or keep.name != name:
+            keep.write({"code": code, "name": name})
+
+        to_archive = candidates - keep
+        if to_archive:
+            to_archive.write({"active": False})
+            archived_names.extend(to_archive.mapped("name"))
+
     if archived_names:
         _logger.info("Archived duplicate workcenters: %s", ", ".join(archived_names))
 
