@@ -195,12 +195,14 @@ def _archive_duplicate_workcenters(env):
 
     We keep one workcenter per canonical code (WC-BAKERY, WC-ICING, WC-HOT).
     The keeper is preferred in this order:
-      1. Active and already under Production Unit.
-      2. Active, regardless of company.
-      3. Any remaining record.
-    All other matching workcenters (same code or same canonical name) are
-    archived, including duplicates created by earlier module versions or
-    database restores.
+      1. Active and already under Production Unit with the canonical code.
+      2. Active and already under Production Unit.
+      3. Active, regardless of company.
+      4. Any remaining record.
+    All other matching workcenters (same code, same canonical name, or known
+    alias) are archived, including duplicates created by earlier module versions
+    or database restores.  Archiving failures are logged but do not block the
+    install/upgrade.
     """
     Workcenter = env["mrp.workcenter"].with_context(active_test=False)
     production_unit = _get_production_unit_company(env)
@@ -215,33 +217,55 @@ def _archive_duplicate_workcenters(env):
             _logger.warning("Could not archive old main production workcenter.", exc_info=True)
 
     canonical_wcs = [
-        ("WC-BAKERY", "Bakery Production"),
-        ("WC-ICING", "Icing & Decoration"),
-        ("WC-HOT", "Hot Meal Production"),
+        ("WC-BAKERY", "Bakery Production", ["Bakery", "Bakery Production Line"]),
+        ("WC-ICING", "Icing & Decoration", ["Icing", "Icing and Decoration"]),
+        ("WC-HOT", "Hot Meal Production", ["Hot Meal", "Hot Meal Line"]),
     ]
 
     archived_names = []
-    for code, name in canonical_wcs:
-        candidates = Workcenter.search(["|", ("code", "=", code), ("name", "=", name)])
+    for code, name, aliases in canonical_wcs:
+        names = [name] + aliases
+        candidates = Workcenter.search(["|", ("code", "=", code), ("name", "in", names)])
         if not candidates:
             continue
 
-        # Prefer Production Unit + active, then active, then any.
-        keep = candidates.filtered(lambda wc: wc.active and wc.company_id.id == target_company_id)
+        # Prefer canonical code + Production Unit + active.
+        keep = candidates.filtered(
+            lambda wc: wc.active and wc.code == code and wc.company_id.id == target_company_id
+        )
+        if not keep:
+            keep = candidates.filtered(lambda wc: wc.active and wc.company_id.id == target_company_id)
         if not keep:
             keep = candidates.filtered(lambda wc: wc.active)
         if not keep:
             keep = candidates[:1]
         keep = keep[0]
 
-        # Ensure canonical values on the keeper.
-        if keep.code != code or keep.name != name:
-            keep.write({"code": code, "name": name})
+        # Ensure canonical values on the keeper and move it to Production Unit.
+        vals = {"active": True}
+        if keep.code != code:
+            vals["code"] = code
+        if keep.name != name:
+            vals["name"] = name
+        if production_unit and keep.company_id != production_unit:
+            calendar = env["resource.calendar"].search([
+                ("company_id", "=", production_unit.id),
+            ], limit=1, order="id") or env["resource.calendar"].search([
+                ("company_id", "in", [production_unit.id, False]),
+            ], limit=1, order="id")
+            vals["company_id"] = production_unit.id
+            vals["resource_calendar_id"] = calendar.id if calendar else False
+        if len(vals) > 1:
+            keep.write(vals)
 
         to_archive = candidates - keep
         if to_archive:
-            to_archive.write({"active": False})
-            archived_names.extend(to_archive.mapped("name"))
+            for dup in to_archive:
+                try:
+                    dup.write({"active": False})
+                    archived_names.append(dup.name)
+                except Exception:
+                    _logger.warning("Could not archive duplicate workcenter %s (id=%s).", dup.name, dup.id, exc_info=True)
 
     if archived_names:
         _logger.info("Archived duplicate workcenters: %s", ", ".join(archived_names))
