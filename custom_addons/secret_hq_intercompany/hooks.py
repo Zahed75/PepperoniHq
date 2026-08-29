@@ -119,10 +119,20 @@ def _find_or_create_workcenter(env, code, name, company_id, alt_name=None):
     if not wc:
         wc = Workcenter.search([("name", "ilike", name)], limit=1)
     if not wc:
+        # Pick a working-hours calendar belonging to the target company so the
+        # workcenter stays company-consistent.
+        calendar = env["resource.calendar"].search([
+            ("company_id", "=", company_id),
+        ], limit=1, order="id")
+        if not calendar:
+            calendar = env["resource.calendar"].search([
+                ("company_id", "in", [company_id, False]),
+            ], limit=1, order="id")
         wc = Workcenter.create({
             "name": name,
             "code": code,
             "company_id": company_id,
+            "resource_calendar_id": calendar.id if calendar else False,
             "time_efficiency": 100,
             "oee_target": 100,
             "time_start": 0.0,
@@ -136,22 +146,48 @@ def _find_or_create_workcenter(env, code, name, company_id, alt_name=None):
     return wc
 
 
+def _get_production_unit_company(env):
+    """Return the 'Production Unit' company, falling back to the main company."""
+    production_unit = env["res.company"].search([("name", "=", "Production Unit")], limit=1)
+    if production_unit:
+        return production_unit
+    return env.ref("base.main_company", raise_if_not_found=False)
+
+
 def _find_or_create_department_workcenters(env):
     """Return the production workcenters, creating them if missing.
 
     We first look for the standard codes.  If those are missing we fall back
     to name matching so inherited environments keep working.  Workcenters are
-    created under the main company to match the default working-hours calendar.
+    created/moved under the Production Unit company so users working in that
+    company can read them.
     """
-    hq_company = env.ref("base.main_company", raise_if_not_found=False)
-    if not hq_company:
+    production_unit = _get_production_unit_company(env)
+    if not production_unit:
         return {}
 
-    return {
-        "bakery": _find_or_create_workcenter(env, "WC-BAKERY", "Bakery Production", hq_company.id, "Bakery"),
-        "icing": _find_or_create_workcenter(env, "WC-ICING", "Icing & Decoration", hq_company.id, "Icing"),
-        "hot": _find_or_create_workcenter(env, "WC-HOT", "Hot Meal Production", hq_company.id, "Hot Meal"),
+    workcenters = {
+        "bakery": _find_or_create_workcenter(env, "WC-BAKERY", "Bakery Production", production_unit.id, "Bakery"),
+        "icing": _find_or_create_workcenter(env, "WC-ICING", "Icing & Decoration", production_unit.id, "Icing"),
+        "hot": _find_or_create_workcenter(env, "WC-HOT", "Hot Meal Production", production_unit.id, "Hot Meal"),
     }
+    # Ensure existing workcenters are moved to Production Unit if they were
+    # created under a different company in earlier module versions.
+    calendar = env["resource.calendar"].search([
+        ("company_id", "=", production_unit.id),
+    ], limit=1, order="id")
+    if not calendar:
+        calendar = env["resource.calendar"].search([
+            ("company_id", "in", [production_unit.id, False]),
+        ], limit=1, order="id")
+    calendar_id = calendar.id if calendar else False
+    for wc in workcenters.values():
+        if wc and wc.company_id != production_unit:
+            try:
+                wc.write({"company_id": production_unit.id, "resource_calendar_id": calendar_id})
+            except Exception:
+                _logger.warning("Could not move workcenter %s to Production Unit.", wc.name, exc_info=True)
+    return workcenters
 
 
 def _archive_duplicate_workcenters(env):
@@ -215,9 +251,9 @@ def _assign_bom_operations(env):
     Bom = env["mrp.bom"]
     RoutingWorkcenter = env["mrp.routing.workcenter"]
 
-    hq_company = env.ref("base.main_company", raise_if_not_found=False)
-    if not hq_company:
-        _logger.info("Main company not found; skipping BOM operation setup.")
+    production_unit = _get_production_unit_company(env)
+    if not production_unit:
+        _logger.info("Production Unit company not found; skipping BOM operation setup.")
         return
 
     _archive_duplicate_workcenters(env)
@@ -288,11 +324,11 @@ def _assign_bom_operations(env):
             return (wc_icing, "Prepare")
         return (wc_hot, "Cook & Pack")
 
-    # Only touch shared / HQ BOMs so we do not violate company constraints by
-    # attaching main-company workcenters to outlet-company BOMs.
+    # Only touch shared / Production Unit BOMs so we do not violate company
+    # constraints by attaching workcenters to outlet-company BOMs.
     boms_without_ops = Bom.search([
         ("operation_ids", "=", False),
-        ("company_id", "in", [hq_company.id, False]),
+        ("company_id", "in", [production_unit.id, False]),
     ])
     if not boms_without_ops:
         _logger.info("No BOMs without operations need default operations.")
@@ -306,7 +342,7 @@ def _assign_bom_operations(env):
 
         # Shared BOMs need a company before a workcenter operation can be linked.
         if not bom.company_id:
-            bom.company_id = hq_company.id
+            bom.company_id = production_unit.id
 
         # 1) Central-kitchen BOMs are recognised by name prefix.
         for prefixes, workcenter, operation_name in prefix_rules:
