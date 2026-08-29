@@ -1,4 +1,8 @@
+import logging
+
 from odoo import api, fields, models
+
+_logger = logging.getLogger(__name__)
 
 
 class ResCompany(models.Model):
@@ -101,6 +105,14 @@ class ResCompany(models.Model):
         Template = self.env["product.template"]
         Category = self.env["product.category"]
 
+        # These fields only exist when point_of_sale is installed.  Without that
+        # module there are no POS-enabled products to fix.
+        template_fields = set(Template._fields.keys())
+        if "available_in_pos" not in template_fields:
+            _logger.info("point_of_sale not installed; skipping POS product account setup.")
+            return
+        has_pos_categ = "pos_categ_ids" in template_fields
+
         beverage_income = "401002"
         food_income = "401003"
         retail_income = "401004"
@@ -152,7 +164,7 @@ class ResCompany(models.Model):
 
         def _codes_for_template(tmpl):
             # Prefer POS category, then product category, then product name.
-            if tmpl.pos_categ_ids:
+            if has_pos_categ and tmpl.pos_categ_ids:
                 return _codes_for_name(tmpl.pos_categ_ids[0].name)
             if tmpl.categ_id:
                 return _codes_for_name(tmpl.categ_id.name)
@@ -349,7 +361,10 @@ class ResCompany(models.Model):
                     })
                 company.intercompany_purchase_journal_id = purchase_journal
 
-        # 3. POS payment methods (required when pos_company_has_template is True)
+        # 3. POS payment methods (only when point_of_sale is installed).
+        if "pos.config" not in self.env:
+            return True
+
         name_map = {
             "bKash": "Bkash",
             "Nagad": "Nagad",
