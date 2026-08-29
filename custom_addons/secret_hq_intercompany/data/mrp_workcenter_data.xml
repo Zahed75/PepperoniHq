@@ -9,7 +9,7 @@
     <record id="workcenter_main_production" model="mrp.workcenter">
         <field name="name">Pepperoni Main Production</field>
         <field name="code">PROD-01</field>
-        <field name="company_id" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
         <field name="time_start">0.00</field>
         <field name="time_stop">0.00</field>
         <field name="time_efficiency">100</field>

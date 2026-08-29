@@ -27,12 +27,13 @@
         <field name="parent_id" ref="category_food_beverages"/>
     </record>
 
-    <!-- Production work centers (shared across companies).  The post-init hook
-         moves them to the Production Unit company on install/upgrade. -->
+    <!-- Production work centers.  They are created under the main company so the
+         default working-hours calendar is company-consistent; the post-init hook
+         moves them to the Production Unit company afterwards. -->
     <record id="workcenter_bakery" model="mrp.workcenter">
         <field name="name">Bakery Production</field>
         <field name="code">WC-BAKERY</field>
-        <field name="company_id" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
         <field name="time_efficiency">100</field>
         <field name="oee_target">100</field>
         <field name="time_start">0.00</field>
@@ -44,7 +45,7 @@
     <record id="workcenter_icing" model="mrp.workcenter">
         <field name="name">Icing &amp; Decoration</field>
         <field name="code">WC-ICING</field>
-        <field name="company_id" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
         <field name="time_efficiency">100</field>
         <field name="oee_target">100</field>
         <field name="time_start">0.00</field>
@@ -56,7 +57,7 @@
     <record id="workcenter_hot" model="mrp.workcenter">
         <field name="name">Hot Meal Production</field>
         <field name="code">WC-HOT</field>
-        <field name="company_id" eval="False"/>
+        <field name="company_id" ref="base.main_company"/>
         <field name="time_efficiency">100</field>
         <field name="oee_target">100</field>
         <field name="time_start">0.00</field>
