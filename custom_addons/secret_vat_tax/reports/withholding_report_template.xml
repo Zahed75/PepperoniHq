@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="paperformat_bd_wht_landscape" model="report.paperformat">
+        <field name="name">BD VAT Register (A4 landscape)</field>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">30</field>
+        <field name="margin_bottom">20</field>
+        <field name="margin_left">7</field>
+        <field name="margin_right">7</field>
+        <field name="header_spacing">25</field>
+        <field name="dpi">90</field>
+    </record>
+
+    <record id="action_report_bd_wht_register" model="ir.actions.report">
+        <field name="name">VAT / VDS / TDS Register</field>
+        <field name="model">bd.wht.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">secret_vat_tax.report_bd_wht_register</field>
+        <field name="report_file">secret_vat_tax.report_bd_wht_register</field>
+        <field name="paperformat_id" ref="paperformat_bd_wht_landscape"/>
+        <field name="print_report_name">'%s - %s to %s' % (object._get_title(), object.date_from, object.date_to)</field>
+    </record>
+
+    <template id="report_bd_wht_register">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-set="company" t-value="o.company_id"/>
+                <t t-call="web.external_layout">
+                    <t t-set="bills" t-value="o._get_bills()"/>
+                    <t t-set="totals" t-value="o._get_totals(bills)"/>
+                    <t t-set="cur" t-value="o.company_id.currency_id"/>
+                    <t t-set="rt" t-value="o.report_type"/>
+                    <div class="page" style="font-size: 11px;">
+                        <h4 class="mb-1" t-esc="o._get_title()"/>
+                        <div class="mb-3 text-muted">
+                            Period: <span t-field="o.date_from"/> to <span t-field="o.date_to"/>
+                            <t t-if="o.partner_ids"> · Vendors:
+                                <t t-esc="', '.join(o.partner_ids.mapped('display_name'))"/>
+                            </t>
+                            · <t t-esc="len(bills)"/> document(s)
+                        </div>
+                        <table class="table table-sm table-bordered">
+                            <thead>
+                                <tr class="table-light">
+                                    <th>Date</th>
+                                    <th>Bill</th>
+                                    <th>Vendor</th>
+                                    <th class="text-end">PO Value</th>
+                                    <th t-if="rt != 'tds'" class="text-end">VAT %</th>
+                                    <th t-if="rt == 'settlement'" class="text-end">Divisor %</th>
+                                    <th class="text-end">Base Value</th>
+                                    <th t-if="rt != 'tds'" class="text-end">VDS %</th>
+                                    <th t-if="rt != 'tds'" class="text-end">VDS Amount</th>
+                                    <th t-if="rt != 'vds'" class="text-end">TDS %</th>
+                                    <th t-if="rt != 'vds'" class="text-end">TDS Amount</th>
+                                    <th t-if="rt == 'settlement'" class="text-end">Vendor Payable</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="bills" t-as="b">
+                                    <td><span t-field="b.date"/></td>
+                                    <td><span t-field="b.name"/><span t-if="b.move_type == 'in_refund'" class="text-muted"> (credit note)</span><div t-if="b.ref" class="text-muted" t-field="b.ref"/></td>
+                                    <td><span t-field="b.partner_id.display_name"/></td>
+                                    <td class="text-end"><span t-field="b.bd_wht_gross_signed"/></td>
+                                    <td t-if="rt != 'tds'" class="text-end"><t t-esc="'%g' % b.bd_vat_rate"/>%</td>
+                                    <td t-if="rt == 'settlement'" class="text-end"><t t-esc="'%g' % b.bd_wht_divisor_rate"/>%</td>
+                                    <td class="text-end"><span t-field="b.bd_wht_base_signed"/></td>
+                                    <td t-if="rt != 'tds'" class="text-end"><t t-esc="'%g' % b.bd_vds_rate"/>%</td>
+                                    <td t-if="rt != 'tds'" class="text-end"><span t-field="b.bd_vds_amount_signed"/></td>
+                                    <td t-if="rt != 'vds'" class="text-end"><t t-esc="'%g' % b.bd_tds_rate"/>%</td>
+                                    <td t-if="rt != 'vds'" class="text-end"><span t-field="b.bd_tds_amount_signed"/></td>
+                                    <td t-if="rt == 'settlement'" class="text-end"><span t-field="b.bd_vendor_payable_signed"/></td>
+                                </tr>
+                            </tbody>
+                            <tfoot>
+                                <tr class="fw-bold">
+                                    <td colspan="3">Total</td>
+                                    <td class="text-end"><t t-esc="totals['bd_wht_gross']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></td>
+                                    <td t-if="rt != 'tds'"/>
+                                    <td t-if="rt == 'settlement'"/>
+                                    <td class="text-end"><t t-esc="totals['bd_wht_base']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></td>
+                                    <td t-if="rt != 'tds'"/>
+                                    <td t-if="rt != 'tds'" class="text-end"><t t-esc="totals['bd_vds_amount']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></td>
+                                    <td t-if="rt != 'vds'"/>
+                                    <td t-if="rt != 'vds'" class="text-end"><t t-esc="totals['bd_tds_amount']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></td>
+                                    <td t-if="rt == 'settlement'" class="text-end"><t t-esc="totals['bd_vendor_payable']" t-options="{'widget': 'monetary', 'display_currency': cur}"/></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                        <p class="text-muted small mt-2">
+                            Base Value = PO Value ÷ (100 + rate) × 100, where rate is the VDS % when VDS applies, otherwise the VAT %.
+                            VDS = Base × VDS %. TDS = Base × TDS %. Vendor Payable = PO Value − VDS − TDS.
+                            Totals are in <t t-esc="cur.name"/>.
+                        </p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>

@@ -1,0 +1,496 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ============================================================
+         Vendor bill: 'VDS / TDS' tab + smart buttons
+         ============================================================ -->
+    <record id="view_move_form_bd_wht" model="ir.ui.view">
+        <field name="name">account.move.form.bd_wht</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_bd_open_wht_move" type="object"
+                        class="oe_stat_button" icon="fa-scissors"
+                        invisible="not bd_wht_move_id">
+                    <div class="o_stat_info">
+                        <span class="o_stat_text">VDS/TDS</span>
+                        <span class="o_stat_text">Entry</span>
+                    </div>
+                </button>
+                <button name="action_bd_open_source_bill" type="object"
+                        class="oe_stat_button" icon="fa-file-text-o"
+                        invisible="not bd_wht_source_bill_id">
+                    <div class="o_stat_info">
+                        <span class="o_stat_text">Withheld</span>
+                        <span class="o_stat_text">Bill</span>
+                    </div>
+                </button>
+            </xpath>
+            <xpath expr="//page[@name='invoice_tab']" position="after">
+                <page string="VDS / TDS" name="bd_wht_tab" invisible="not bd_wht_applicable">
+                    <field name="bd_wht_applicable" invisible="1"/>
+                    <field name="bd_wht_move_id" invisible="1"/>
+                    <field name="bd_wht_source_bill_id" invisible="1"/>
+                    <div class="alert alert-warning mb-2" role="alert" invisible="not bd_wht_warning">
+                        <i class="fa fa-exclamation-triangle me-1" title="Warning"/>
+                        <field name="bd_wht_warning" readonly="1" class="d-inline"/>
+                    </div>
+                    <div class="alert alert-info mb-2" role="status">
+                        <strong><field name="bd_wht_scenario" readonly="1" class="d-inline"/></strong>
+                        <div class="text-muted small">
+                            Base Value = PO Value ÷ (100 + rate) × 100 · VDS = Base × VDS% · TDS = Base × TDS%
+                        </div>
+                    </div>
+                    <group>
+                        <group string="Withholding rates">
+                            <field name="bd_wht_rate_source" readonly="1"/>
+                            <field name="bd_vds_rate" readonly="state != 'draft'" widget="float" string="VDS %" invisible="state != 'draft'"/>
+                            <field name="bd_tds_rate" readonly="state != 'draft'" widget="float" string="TDS %" invisible="state != 'draft'"/>
+                            <field name="bd_vds_rate_shown" widget="float" string="VDS %" readonly="1" invisible="state == 'draft'"/>
+                            <field name="bd_tds_rate_shown" widget="float" string="TDS %" readonly="1" invisible="state == 'draft'"/>
+                            <field name="bd_wht_divisor_mode" readonly="state != 'draft'"/>
+                            <button name="action_bd_apply_vendor_rates" type="object"
+                                    string="Reload default rates (line taxes, else vendor)" icon="fa-refresh"
+                                    class="btn-link ps-0" colspan="2"
+                                    invisible="state != 'draft'"/>
+                            <button name="action_bd_wht_repair" type="object"
+                                    string="Repair VDS/TDS settlement" icon="fa-wrench"
+                                    class="btn-link ps-0" colspan="2"
+                                    groups="account.group_account_manager"
+                                    invisible="state != 'posted'"
+                                    confirm="Reset this bill to draft, re-derive VDS/TDS from its line taxes, re-post it with a new VDS/TDS entry and re-reconcile its payments?"/>
+                        </group>
+                        <group string="Bill settle">
+                            <field name="bd_wht_gross"/>
+                            <field name="bd_vat_rate" string="VAT %"/>
+                            <field name="bd_wht_divisor_rate" string="Base divisor %"/>
+                            <field name="bd_wht_base" class="fw-bold"/>
+                            <field name="bd_vds_amount_shown" string="VDS Amount"/>
+                            <field name="bd_tds_amount_shown" string="TDS Amount"/>
+                            <field name="bd_vendor_payable_shown" string="Vendor Payable" class="fw-bold"/>
+                        </group>
+                    </group>
+                    <field name="bd_wht_line_breakdown" readonly="1" nolabel="1"/>
+                    <field name="bd_wht_preview" readonly="1" nolabel="1"/>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- ============================================================
+         Vendor defaults (Contacts > Invoicing tab)
+         ============================================================ -->
+    <record id="view_partner_form_bd_wht" model="ir.ui.view">
+        <field name="name">res.partner.form.bd_wht</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="account.view_partner_property_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='accounting']/group" position="after">
+                <group string="Bangladesh VDS / TDS (vendor bills)" name="bd_wht">
+                    <group>
+                        <field name="bd_vds_rate"/>
+                        <field name="bd_tds_rate"/>
+                    </group>
+                    <div class="text-muted small" colspan="2">
+                        Proposed on every new vendor bill of this vendor; editable on the bill's "VDS / TDS" tab.
+                    </div>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_partner_list_bd_wht" model="ir.ui.view">
+        <field name="name">res.partner.list.bd_wht</field>
+        <field name="model">res.partner</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="Vendor VDS / TDS Rates" editable="bottom" create="false" delete="false">
+                <field name="complete_name" readonly="1" string="Vendor"/>
+                <field name="vat" readonly="1" optional="show"/>
+                <field name="bd_vds_rate"/>
+                <field name="bd_tds_rate"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_bd_vendor_rates" model="ir.actions.act_window">
+        <field name="name">Vendor VDS / TDS Rates</field>
+        <field name="res_model">res.partner</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="view_partner_list_bd_wht"/>
+        <field name="domain">[('parent_id', '=', False)]</field>
+        <field name="context">{'res_partner_search_mode': 'supplier', 'search_default_supplier': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Set default VDS / TDS rates per vendor</p>
+            <p>Rates entered here are proposed automatically on new vendor bills.</p>
+        </field>
+    </record>
+
+    <!-- ============================================================
+         Tax: withholding flag
+         ============================================================ -->
+    <record id="view_tax_form_bd_wht" model="ir.ui.view">
+        <field name="name">account.tax.form.bd_wht</field>
+        <field name="model">account.tax</field>
+        <field name="inherit_id" ref="account.view_tax_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='type_tax_use']" position="after">
+                <field name="bd_is_withholding" invisible="type_tax_use != 'purchase'"/>
+                <field name="bd_withholding_type" invisible="not bd_is_withholding"
+                       required="bd_is_withholding"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- ============================================================
+         Settings
+         ============================================================ -->
+    <record id="res_config_settings_view_form_bd_wht" model="ir.ui.view">
+        <field name="name">res.config.settings.form.bd_wht</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="account.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@id='account_vendor_bills']" position="after">
+                <block title="Bangladesh VDS / TDS" id="bd_wht_settings">
+                    <setting id="bd_wht_accounts" string="Withholding accounts"
+                             help="Liability accounts credited when a vendor bill is settled with VDS / TDS.">
+                        <div class="content-group">
+                            <div class="row mt-2">
+                                <label for="bd_vds_account_id" string="VDS Payable" class="col-lg-4 o_light_label"/>
+                                <field name="bd_vds_account_id" class="col-lg-8"
+                                       domain="[('account_type', 'in', ('liability_current', 'liability_non_current', 'liability_payable')), ('company_ids', 'parent_of', company_id)]"
+                                       options="{'no_create': True}"/>
+                            </div>
+                            <div class="row">
+                                <label for="bd_tds_account_id" string="TDS Payable" class="col-lg-4 o_light_label"/>
+                                <field name="bd_tds_account_id" class="col-lg-8"
+                                       domain="[('account_type', 'in', ('liability_current', 'liability_non_current', 'liability_payable')), ('company_ids', 'parent_of', company_id)]"
+                                       options="{'no_create': True}"/>
+                            </div>
+                            <div class="row">
+                                <label for="bd_wht_journal_id" string="Journal" class="col-lg-4 o_light_label"/>
+                                <field name="bd_wht_journal_id" class="col-lg-8"
+                                       domain="[('type', '=', 'general'), ('company_id', '=', company_id)]"
+                                       options="{'no_create': True}" placeholder="First miscellaneous journal"/>
+                            </div>
+                        </div>
+                    </setting>
+                    <setting id="bd_wht_base_rule" string="Withholding base rule"
+                             help="Base Value = PO Value ÷ (100 + rate) × 100. Applies to new bills only.">
+                        <field name="bd_wht_base_divisor" widget="radio"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+
+
+    <!-- ============================================================
+         Registers (list / pivot / graph on posted vendor bills)
+         ============================================================ -->
+    <record id="view_bd_wht_register_search" model="ir.ui.view">
+        <field name="name">account.move.search.bd_wht</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <search string="VAT / VDS / TDS Register">
+                <field name="name" string="Bill"/>
+                <field name="partner_id" string="Vendor"/>
+                <field name="ref"/>
+                <filter name="bd_bills" string="Bills" domain="[('move_type', '=', 'in_invoice')]"/>
+                <filter name="bd_refunds" string="Credit Notes" domain="[('move_type', '=', 'in_refund')]"/>
+                <separator/>
+                <filter name="bd_has_vds" string="VDS deducted" domain="[('bd_vds_amount', '!=', 0)]"/>
+                <filter name="bd_has_tds" string="TDS deducted" domain="[('bd_tds_amount', '!=', 0)]"/>
+                <filter name="bd_no_wht" string="No withholding"
+                        domain="[('bd_vds_amount', '=', 0), ('bd_tds_amount', '=', 0)]"/>
+                <separator/>
+                <filter name="bd_open" string="Vendor payable open" domain="[('amount_residual', '!=', 0)]"/>
+                <separator/>
+                <filter name="date" string="Accounting Date" date="date"/>
+                <group>
+                    <filter name="group_partner" string="Vendor" context="{'group_by': 'commercial_partner_id'}"/>
+                    <filter name="group_month" string="Month" context="{'group_by': 'date:month'}"/>
+                    <filter name="group_vat" string="VAT %" context="{'group_by': 'bd_vat_rate'}"/>
+                    <filter name="group_vds" string="VDS %" context="{'group_by': 'bd_vds_rate'}"/>
+                    <filter name="group_tds" string="TDS %" context="{'group_by': 'bd_tds_rate'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_bd_settlement_register_list" model="ir.ui.view">
+        <field name="name">account.move.list.bd_settlement</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="Bill Settlement Register" create="false" delete="false" sample="1">
+                <field name="currency_id" column_invisible="True"/>
+                <field name="date" string="Date"/>
+                <field name="name" string="Bill"/>
+                <field name="move_type" string="Type" optional="show"/>
+                <field name="ref" optional="hide"/>
+                <field name="partner_id" string="Vendor"/>
+                <field name="bd_wht_gross_signed" string="PO Value" sum="Total"/>
+                <field name="bd_vat_rate" string="VAT %"/>
+                <field name="bd_wht_divisor_rate" string="Divisor %" optional="show"/>
+                <field name="bd_wht_base_signed" string="Base Value" sum="Total"/>
+                <field name="bd_vds_rate" string="VDS %"/>
+                <field name="bd_vds_amount_signed" string="VDS Amount" sum="Total"/>
+                <field name="bd_tds_rate" string="TDS %"/>
+                <field name="bd_tds_amount_signed" string="TDS Amount" sum="Total"/>
+                <field name="bd_vendor_payable_signed" string="Vendor Payable" sum="Total" class="fw-bold"/>
+                <field name="amount_residual" string="Still due" sum="Total" optional="show"/>
+                <field name="payment_state" widget="badge" optional="show"
+                       decoration-success="payment_state in ('paid', 'reversed')"
+                       decoration-info="payment_state == 'in_payment'"
+                       decoration-warning="payment_state == 'partial'"
+                       decoration-danger="payment_state == 'not_paid'"/>
+                <field name="bd_wht_move_id" optional="hide"/>
+                <field name="company_id" optional="hide" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bd_vds_register_list" model="ir.ui.view">
+        <field name="name">account.move.list.bd_vds</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="VDS Register" create="false" delete="false">
+                <field name="currency_id" column_invisible="True"/>
+                <field name="date"/>
+                <field name="name" string="Bill"/>
+                <field name="move_type" string="Type" optional="show"/>
+                <field name="ref" optional="show"/>
+                <field name="partner_id" string="Vendor"/>
+                <field name="bd_wht_gross_signed" string="PO Value" sum="Total"/>
+                <field name="bd_vat_rate" string="VAT %"/>
+                <field name="bd_wht_base_signed" string="Base Value" sum="Total"/>
+                <field name="bd_vds_rate" string="VDS %"/>
+                <field name="bd_vds_amount_signed" string="VDS Amount" sum="Total" class="fw-bold"/>
+                <field name="bd_wht_move_id" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bd_tds_register_list" model="ir.ui.view">
+        <field name="name">account.move.list.bd_tds</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="TDS Register" create="false" delete="false">
+                <field name="currency_id" column_invisible="True"/>
+                <field name="date"/>
+                <field name="name" string="Bill"/>
+                <field name="move_type" string="Type" optional="show"/>
+                <field name="ref" optional="show"/>
+                <field name="partner_id" string="Vendor"/>
+                <field name="bd_wht_gross_signed" string="PO Value" sum="Total"/>
+                <field name="bd_wht_base_signed" string="Base Value" sum="Total"/>
+                <field name="bd_tds_rate" string="TDS %"/>
+                <field name="bd_tds_amount_signed" string="TDS Amount" sum="Total" class="fw-bold"/>
+                <field name="bd_wht_move_id" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bd_wht_register_pivot" model="ir.ui.view">
+        <field name="name">account.move.pivot.bd_wht</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <pivot string="VAT / VDS / TDS Analysis" sample="1">
+                <field name="commercial_partner_id" type="row"/>
+                <field name="date" interval="month" type="col"/>
+                <field name="bd_wht_gross_signed" string="PO Value" type="measure"/>
+                <field name="bd_wht_base_signed" string="Base Value" type="measure"/>
+                <field name="bd_vds_amount_signed" string="VDS Amount" type="measure"/>
+                <field name="bd_tds_amount_signed" string="TDS Amount" type="measure"/>
+                <field name="bd_vendor_payable_signed" string="Vendor Payable" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_bd_wht_register_graph" model="ir.ui.view">
+        <field name="name">account.move.graph.bd_wht</field>
+        <field name="model">account.move</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <graph string="VAT / VDS / TDS" type="bar" sample="1">
+                <field name="date" interval="month"/>
+                <field name="bd_vds_amount_signed" string="VDS Amount" type="measure"/>
+                <field name="bd_tds_amount_signed" string="TDS Amount" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="action_bd_settlement_register" model="ir.actions.act_window">
+        <field name="name">Bill Settlement Register</field>
+        <field name="res_model">account.move</field>
+        <field name="view_mode">list,pivot,graph,form</field>
+        <field name="domain">[('move_type', 'in', ('in_invoice', 'in_refund')), ('state', '=', 'posted')]</field>
+        <field name="context">{'create': False}</field>
+        <field name="search_view_id" ref="view_bd_wht_register_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No posted vendor bills yet</p>
+            <p>Every posted vendor bill appears here with its PO value, VAT, withholding base, VDS, TDS and vendor payable.</p>
+        </field>
+    </record>
+    <record id="action_bd_settlement_register_list" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_bd_settlement_register_list"/>
+        <field name="act_window_id" ref="action_bd_settlement_register"/>
+    </record>
+    <record id="action_bd_settlement_register_pivot" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="view_bd_wht_register_pivot"/>
+        <field name="act_window_id" ref="action_bd_settlement_register"/>
+    </record>
+    <record id="action_bd_settlement_register_graph" model="ir.actions.act_window.view">
+        <field name="sequence">3</field>
+        <field name="view_mode">graph</field>
+        <field name="view_id" ref="view_bd_wht_register_graph"/>
+        <field name="act_window_id" ref="action_bd_settlement_register"/>
+    </record>
+
+    <record id="action_bd_vds_register" model="ir.actions.act_window">
+        <field name="name">VDS Register</field>
+        <field name="res_model">account.move</field>
+        <field name="view_mode">list,pivot,form</field>
+        <field name="domain">[('move_type', 'in', ('in_invoice', 'in_refund')), ('state', '=', 'posted'), ('bd_vds_amount', '!=', 0)]</field>
+        <field name="context">{'create': False}</field>
+        <field name="search_view_id" ref="view_bd_wht_register_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No VDS deducted yet</p>
+            <p>Set a VDS % on a vendor or on a bill's "VDS / TDS" tab; posted bills with VDS appear here.</p>
+        </field>
+    </record>
+    <record id="action_bd_vds_register_list" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_bd_vds_register_list"/>
+        <field name="act_window_id" ref="action_bd_vds_register"/>
+    </record>
+    <record id="action_bd_vds_register_pivot" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="view_bd_wht_register_pivot"/>
+        <field name="act_window_id" ref="action_bd_vds_register"/>
+    </record>
+
+    <record id="action_bd_tds_register" model="ir.actions.act_window">
+        <field name="name">TDS Register</field>
+        <field name="res_model">account.move</field>
+        <field name="view_mode">list,pivot,form</field>
+        <field name="domain">[('move_type', 'in', ('in_invoice', 'in_refund')), ('state', '=', 'posted'), ('bd_tds_amount', '!=', 0)]</field>
+        <field name="context">{'create': False}</field>
+        <field name="search_view_id" ref="view_bd_wht_register_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_empty_folder">No TDS deducted yet</p>
+            <p>Set a TDS % on a vendor or on a bill's "VDS / TDS" tab; posted bills with TDS appear here.</p>
+        </field>
+    </record>
+    <record id="action_bd_tds_register_list" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_bd_tds_register_list"/>
+        <field name="act_window_id" ref="action_bd_tds_register"/>
+    </record>
+    <record id="action_bd_tds_register_pivot" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">pivot</field>
+        <field name="view_id" ref="view_bd_wht_register_pivot"/>
+        <field name="act_window_id" ref="action_bd_tds_register"/>
+    </record>
+
+    <!-- ============================================================
+         Print Registers wizard
+         ============================================================ -->
+    <record id="view_bd_wht_report_wizard_form" model="ir.ui.view">
+        <field name="name">bd.wht.report.wizard.form</field>
+        <field name="model">bd.wht.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="VAT / VDS / TDS Registers">
+                <group>
+                    <group>
+                        <field name="report_type" widget="radio"/>
+                    </group>
+                    <group>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                        <field name="partner_ids" widget="many2many_tags"
+                               placeholder="All vendors" options="{'no_create': True}"/>
+                        <field name="company_id" groups="base.group_multi_company"
+                               options="{'no_create': True}"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_view_screen" string="View on Screen" type="object"
+                            class="btn-primary" icon="fa-table"/>
+                    <button name="action_print_pdf" string="Print PDF" type="object"
+                            class="btn-secondary" icon="fa-print"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_bd_wht_report_wizard" model="ir.actions.act_window">
+        <field name="name">Print Registers</field>
+        <field name="res_model">bd.wht.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- ============================================================
+         App menu: BD VAT & Tax
+         ============================================================ -->
+    <menuitem id="menu_bd_vat_root" name="BD VAT &amp; Tax"
+              web_icon="secret_vat_tax,static/description/icon.png"
+              groups="account.group_account_readonly,account.group_account_invoice"
+              sequence="45"/>
+
+    <menuitem id="menu_bd_vat_operations" name="Vendor Bills" parent="menu_bd_vat_root" sequence="10"/>
+    <menuitem id="menu_bd_vat_bills" name="Bills" parent="menu_bd_vat_operations"
+              action="account.action_move_in_invoice_type" sequence="10"/>
+    <menuitem id="menu_bd_vat_vendor_rates" name="Vendor VDS / TDS Rates" parent="menu_bd_vat_operations"
+              action="action_bd_vendor_rates" sequence="20"
+              groups="account.group_account_invoice"/>
+
+    <menuitem id="menu_bd_vat_reports" name="Reports" parent="menu_bd_vat_root" sequence="20"/>
+    <menuitem id="menu_bd_vat_absorbed" name="VAT Report (Absorbed VAT)" parent="menu_bd_vat_reports"
+              action="action_custom_vat_wizard" sequence="10"/>
+    <menuitem id="menu_bd_vat_vds" name="VDS Register" parent="menu_bd_vat_reports"
+              action="action_bd_vds_register" sequence="20"/>
+    <menuitem id="menu_bd_vat_tds" name="TDS Register" parent="menu_bd_vat_reports"
+              action="action_bd_tds_register" sequence="30"/>
+    <menuitem id="menu_bd_vat_settlement" name="Bill Settlement Register" parent="menu_bd_vat_reports"
+              action="action_bd_settlement_register" sequence="40"/>
+    <menuitem id="menu_bd_vat_print" name="Print Registers (PDF)" parent="menu_bd_vat_reports"
+              action="action_bd_wht_report_wizard" sequence="50"/>
+
+    <menuitem id="menu_bd_vat_config" name="Configuration" parent="menu_bd_vat_root" sequence="90"
+              groups="account.group_account_manager"/>
+    <menuitem id="menu_bd_vat_settings" name="Settings" parent="menu_bd_vat_config"
+              action="account.action_account_config" sequence="10"/>
+    <menuitem id="menu_bd_vat_taxes" name="Taxes" parent="menu_bd_vat_config"
+              action="account.action_tax_form" sequence="20"/>
+
+    <!-- Also reachable from Accounting > Reporting -->
+    <menuitem id="menu_bd_wht_registers_accounting" name="VDS / TDS Registers"
+              parent="account.menu_finance_reports" action="action_bd_wht_report_wizard" sequence="91"/>
+
+    <!-- Repair already-posted bills (Accounting > Vendor Bills list, Action menu) -->
+    <record id="action_server_bd_wht_repair" model="ir.actions.server">
+        <field name="name">Repair VDS/TDS settlement</field>
+        <field name="model_id" ref="account.model_account_move"/>
+        <field name="binding_model_id" ref="account.model_account_move"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="group_ids" eval="[(4, ref('account.group_account_manager'))]"/>
+        <field name="state">code</field>
+        <field name="code">records.action_bd_wht_repair()</field>
+    </record>
+</odoo>

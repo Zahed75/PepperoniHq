@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ============================================================
+         Wizard action & menu: Accounting > Reporting > Absorbed VAT Report
+         ============================================================ -->
+    <record id="action_custom_vat_wizard" model="ir.actions.act_window">
+        <field name="name">Absorbed VAT Report</field>
+        <field name="res_model">l10n_bd.custom.vat.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <menuitem id="menu_custom_vat_report"
+              name="Absorbed VAT Report"
+              parent="account.menu_finance_reports"
+              action="action_custom_vat_wizard"
+              sequence="90"/>
+
+    <!-- ============================================================
+         Result lines tree (embedded in the wizard form)
+         ============================================================ -->
+    <record id="view_custom_vat_line_tree" model="ir.ui.view">
+        <field name="name">l10n_bd.custom.vat.line.tree</field>
+        <field name="model">l10n_bd.custom.vat.line</field>
+        <field name="arch" type="xml">
+            <list string="Absorbed VAT Lines" create="false" delete="false" editable="bottom">
+                <field name="date"/>
+                <field name="bill"/>
+                <field name="vendor"/>
+                <field name="base" sum="Total Base Amount"/>
+                <field name="tax" sum="Total Tax Amount"/>
+                <field name="total" sum="Total Amount"/>
+                <field name="currency_id" column_invisible="True"/>
+            </list>
+        </field>
+    </record>
+
+    <!-- ============================================================
+         Wizard form
+         ============================================================ -->
+    <record id="view_custom_vat_wizard_form" model="ir.ui.view">
+        <field name="name">l10n_bd.custom.vat.wizard.form</field>
+        <field name="model">l10n_bd.custom.vat.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Absorbed VAT Report">
+                <group invisible="result_ready">
+                    <group string="Period">
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                    </group>
+                    <group string="Taxes">
+                        <field name="tax_ids" widget="many2many_tags"
+                               domain="[('type_tax_use', '=', 'purchase')]"/>
+                    </group>
+                </group>
+                <group invisible="not result_ready" string="Report Filters (click Cancel to change)">
+                    <field name="date_from" readonly="1"/>
+                    <field name="date_to" readonly="1"/>
+                    <field name="tax_ids" widget="many2many_tags" readonly="1"/>
+                </group>
+                <field name="result_ready" invisible="1"/>
+                <field name="line_ids" mode="list"
+                       invisible="not result_ready"
+                       readonly="1"
+                       nolabel="1"/>
+                <footer>
+                    <button name="action_view_screen" string="View on Screen"
+                            type="object" class="btn-primary"
+                            invisible="result_ready"/>
+                    <button name="action_print_pdf" string="Print PDF"
+                            type="object"
+                            invisible="result_ready"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- Hide the internal absorbed-VAT contra line from the Invoice Lines
+         tab of bills (it stays visible on the Journal Items tab, where it
+         belongs; the accounting is unchanged). -->
+    <record id="view_move_form_secret_vat_hide_contra" model="ir.ui.view">
+        <field name="name">account.move.form.secret_vat.hide_contra</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='invoice_tab']//field[@name='invoice_line_ids']" position="attributes">
+                <attribute name="domain">[('name', 'not like', '(absorbed)')]</attribute>
+            </xpath>
+        </field>
+    </record>
+</odoo>

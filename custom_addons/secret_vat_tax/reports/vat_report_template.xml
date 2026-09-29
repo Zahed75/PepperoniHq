@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ============================================================
+         PDF report action
+         ============================================================ -->
+    <record id="action_report_absorbed_vat" model="ir.actions.report">
+        <field name="name">Absorbed VAT Report</field>
+        <field name="model">l10n_bd.custom.vat.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">secret_vat_tax.report_absorbed_vat</field>
+        <field name="report_file">secret_vat_tax.report_absorbed_vat</field>
+        <field name="print_report_name">'Absorbed VAT Report - %s' % (object.date_to or '')</field>
+    </record>
+
+    <!-- ============================================================
+         QWeb PDF template
+         ============================================================ -->
+    <template id="report_absorbed_vat">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h2>Absorbed VAT Report</h2>
+
+                        <!-- Report header: period + selected taxes -->
+                        <div class="row mt32">
+                            <div class="col-6">
+                                <strong>Date From:</strong>
+                                <span t-field="o.date_from"/><br/>
+                                <strong>Date To:</strong>
+                                <span t-field="o.date_to"/>
+                            </div>
+                            <div class="col-6">
+                                <strong>Taxes:</strong>
+                                <t t-foreach="o.tax_ids" t-as="tax">
+                                    <span t-field="tax.name"/>
+                                    <t t-if="not tax_last">, </t>
+                                </t>
+                            </div>
+                        </div>
+
+                        <!-- Data table -->
+                        <table class="table table-sm table-striped mt16">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Bill Reference</th>
+                                    <th>Vendor</th>
+                                    <th class="text-end">Base Amount</th>
+                                    <th class="text-end">Tax Amount</th>
+                                    <th class="text-end">Total Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <t t-set="total_base" t-value="0.0"/>
+                                <t t-set="total_tax" t-value="0.0"/>
+                                <tr t-foreach="o.line_ids" t-as="line">
+                                    <td><span t-field="line.date"/></td>
+                                    <td><span t-field="line.bill"/></td>
+                                    <td><span t-field="line.vendor"/></td>
+                                    <td class="text-end">
+                                        <span t-field="line.base"
+                                              t-options="{'widget': 'monetary', 'display_currency': o.env.company.currency_id}"/>
+                                    </td>
+                                    <td class="text-end">
+                                        <span t-field="line.tax"
+                                              t-options="{'widget': 'monetary', 'display_currency': o.env.company.currency_id}"/>
+                                    </td>
+                                    <td class="text-end">
+                                        <span t-field="line.total"
+                                              t-options="{'widget': 'monetary', 'display_currency': o.env.company.currency_id}"/>
+                                    </td>
+                                    <t t-set="total_base" t-value="total_base + line.base"/>
+                                    <t t-set="total_tax" t-value="total_tax + line.tax"/>
+                                </tr>
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td colspan="3"><strong>Totals</strong></td>
+                                    <td class="text-end"><strong t-esc="total_base"
+                                            t-options="{'widget': 'monetary', 'display_currency': o.env.company.currency_id}"/></td>
+                                    <td class="text-end"><strong t-esc="total_tax"
+                                            t-options="{'widget': 'monetary', 'display_currency': o.env.company.currency_id}"/></td>
+                                    <td class="text-end"><strong t-esc="total_base + total_tax"
+                                            t-options="{'widget': 'monetary', 'display_currency': o.env.company.currency_id}"/></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>
