@@ -1,6 +1,6 @@
 {
     "name": "Secret HQ Inter-Company Cost Transfer",
-    "version": "1.2.7",
+    "version": "1.2.8",
     "post_init_hook": "post_init_hook",
     "author": "Syscomatic",
     "category": "Inventory/Purchase",
