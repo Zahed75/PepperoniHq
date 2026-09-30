@@ -440,9 +440,12 @@ class AccountMove(models.Model):
         """Group the absorbed amounts per receipt picking and product:
         {stock.picking: {product: (amount, stock account)}}."""
         self.ensure_one()
+        # Product accounts and tax repartitions are company-dependent:
+        # resolve everything in the bill's own company.
+        bill = self.with_company(self.company_id)
         result = {}
-        for line in self.invoice_line_ids.filtered('purchase_line_id'):
-            amount, account = self._secret_vat_invoice_line_absorbed(line)
+        for line in bill.invoice_line_ids.filtered('purchase_line_id'):
+            amount, account = bill._secret_vat_invoice_line_absorbed(line)
             if not amount:
                 continue
             done_moves = line.purchase_line_id.move_ids.filtered(

@@ -251,27 +251,73 @@ class ResCompany(models.Model):
                         tmpl.with_company(company).property_account_income_id = acc
 
     @api.model
+    def _get_chain_account(self, company, code, acc_type):
+        """Find an account usable by `company`, walking up the company chain.
+
+        Outlet companies are branches of the master company and usually have
+        no own chart of accounts; their receivable/payable accounts live on
+        the parent.  `code` is matched first (codes are company-dependent in
+        Odoo 19, so the lookup runs in each chain company's context), then any
+        account of the right type is used as fallback.
+        """
+        Account = self.env["account.account"].sudo()
+        chain_ids = (company.parent_ids | company).ids
+        acc = False
+        for cid in chain_ids:
+            acc = Account.with_company(cid).search([
+                ("code", "=", code),
+                ("account_type", "=", acc_type),
+                ("company_ids", "in", chain_ids),
+            ], limit=1, order="id")
+            if acc:
+                break
+        if not acc:
+            acc = Account.search([
+                ("account_type", "=", acc_type),
+                ("company_ids", "in", chain_ids),
+            ], limit=1, order="id")
+        return acc
+
+    @api.model
     def _ensure_partner_receivable_payable(self):
         """Assign default AR/AP accounts to commercial partners missing them.
 
         Missing receivable/payable accounts cause "Missing required fields"
-        errors whenever a contact is used on invoices, payments or POS orders.
-        """
-        Account = self.env["account.account"]
-        Partner = self.env["res.partner"]
+        errors whenever a contact is created or used on invoices, payments or
+        POS orders.  Every company (including the 14 outlet branches) gets:
 
-        companies = self.search([("chart_template", "!=", False)])
-        # Cache AR/AP accounts per company.
+          1. an ir.default fallback for res.partner's receivable/payable
+             properties (102001 Account Receivable / 201001 Account Payable,
+             or the closest account of that type in the company chain), so
+             NEW customers work with just a name and phone number, and
+          2. the company-level default POS receivable account, so POS orders
+             and session closing never miss a receivable account, and
+          3. explicit per-company values on existing partners that have none.
+        """
+        IrDefault = self.env["ir.default"].sudo()
+        Partner = self.env["res.partner"].sudo()
+
+        companies = self.search([])
         account_cache = {}
         for company in companies:
-            account_cache[company.id] = {}
-            for code, acc_type in (("102001", "asset_receivable"), ("201001", "liability_payable")):
-                acc = Account.with_company(company).search([
-                    ("code", "=", code),
-                    ("account_type", "=", acc_type),
-                ], limit=1)
-                if acc:
-                    account_cache[company.id][code] = acc
+            ar_acc = self._get_chain_account(company, "102001", "asset_receivable")
+            ap_acc = self._get_chain_account(company, "201001", "liability_payable")
+            if not ar_acc or not ap_acc:
+                _logger.warning(
+                    "No AR/AP account found for company %s; partner defaults skipped.",
+                    company.name,
+                )
+                continue
+            account_cache[company.id] = {"ar": ar_acc, "ap": ap_acc}
+            IrDefault.set(
+                "res.partner", "property_account_receivable_id", ar_acc.id,
+                company_id=company.id)
+            IrDefault.set(
+                "res.partner", "property_account_payable_id", ap_acc.id,
+                company_id=company.id)
+            if ("account_default_pos_receivable_account_id" in company._fields
+                    and not company.account_default_pos_receivable_account_id):
+                company.account_default_pos_receivable_account_id = ar_acc
 
         partners = Partner.search([
             "|",
@@ -283,13 +329,14 @@ class ResCompany(models.Model):
         ])
         for partner in partners:
             for company in companies:
-                cache = account_cache.get(company.id, {})
-                ar_acc = cache.get("102001")
-                ap_acc = cache.get("201001")
-                if not ar_acc or not ap_acc:
+                cache = account_cache.get(company.id)
+                if not cache:
                     continue
-                partner.with_company(company).property_account_receivable_id = ar_acc
-                partner.with_company(company).property_account_payable_id = ap_acc
+                partner_c = partner.with_company(company)
+                if not partner_c.property_account_receivable_id:
+                    partner_c.property_account_receivable_id = cache["ar"]
+                if not partner_c.property_account_payable_id:
+                    partner_c.property_account_payable_id = cache["ap"]
 
     @api.model
     def _ensure_company_defaults(self):

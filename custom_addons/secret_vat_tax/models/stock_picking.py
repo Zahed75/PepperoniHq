@@ -37,7 +37,12 @@ class StockPicking(models.Model):
         costs = {}
         for move in self.move_ids.filtered(lambda m: m.state == 'done' and m.purchase_line_id):
             po_line = move.purchase_line_id
-            accounts = move.product_id.product_tmpl_id.get_product_accounts()
+            # Product accounts are company-dependent: resolve them in the
+            # move's own company so the absorbed-tax test matches the tax
+            # repartition account of that company (each company has its own
+            # tax copies and valuation accounts).
+            accounts = move.product_id.product_tmpl_id.with_company(
+                move.company_id).get_product_accounts()
             stock_accounts = self.env['account.account']
             for key in ('stock_valuation', 'stock_input'):
                 if accounts.get(key):
@@ -74,15 +79,23 @@ class StockPicking(models.Model):
                 or Journal.search(Journal._check_company_domain(company)
                                   + [('type', '=', 'general')], limit=1))
 
-    def _secret_vat_make_landed_cost_per_product(self, product_costs, bill=None):
+
+
+    def _secret_vat_make_landed_cost_per_product(self, product_costs, bill=None, adjustment=False):
         """Create and validate the absorbed-VAT landed cost for this picking,
         with ONE cost line per product so each product gets exactly its own
-        VAT amount (no blended-rate split).
+        VAT amount.
+
+        Odoo's split methods spread each cost line across ALL moves of the
+        picking, so after the standard ``compute_landed_cost()`` the
+        adjustment lines are rewritten per product
+        (``_secret_vat_reallocate_per_product``): no blended-rate splits.
 
         Booked Dr/Cr on the same Inventory Valuation account used by the
         absorbed tax, so the general ledger nets to exactly Base + Tax while
         the stock move value increases by the tax amount. Skips pickings
-        that already carry this landed cost.
+        that already carry this landed cost, unless ``adjustment`` is set
+        (repair path topping up / correcting an earlier landed cost).
         """
         self.ensure_one()
         LCost = self.env['stock.landed.cost'].sudo()
@@ -92,18 +105,27 @@ class StockPicking(models.Model):
                 "Absorbed VAT: no general journal found, landed cost not created."))
             return self.env['stock.landed.cost']
         lc_product = self.env['account.move']._secret_vat_get_lc_product()
-        existing = LCost.search([
-            ('picking_ids', 'in', self.ids),
-            ('cost_lines.product_id', '=', lc_product.id),
-            ('state', '!=', 'cancel'),
-        ])
-        if existing:
-            return existing
-        cost_line_vals = []
+        if not adjustment:
+            existing = LCost.search([
+                ('picking_ids', 'in', self.ids),
+                ('cost_lines.product_id', '=', lc_product.id),
+                ('state', '!=', 'cancel'),
+            ])
+            if existing:
+                return existing
+        lc = LCost.create({
+            'date': self.date_done.date() if self.date_done else fields.Date.context_today(self),
+            'vendor_bill_id': bill.id if bill else False,
+            'account_journal_id': journal.id,
+            'picking_ids': [(6, 0, self.ids)],
+        })
+        line_products = {}
+        CostLine = self.env['stock.landed.cost.lines'].sudo()
         for product, (amount, account) in product_costs.items():
-            if not amount:
+            if self.company_id.currency_id.is_zero(amount):
                 continue
-            cost_line_vals.append((0, 0, {
+            line = CostLine.create({
+                'cost_id': lc.id,
                 'product_id': lc_product.id,
                 'name': _('Absorbed VAT - %s - %s',
                           bill.name if bill and bill.name else self.name,
@@ -111,17 +133,14 @@ class StockPicking(models.Model):
                 'price_unit': amount,
                 'split_method': 'by_current_cost_price',
                 'account_id': account.id,
-            }))
-        if not cost_line_vals:
+            })
+            line_products[line] = product
+        if not line_products:
+            lc.unlink()
             return self.env['stock.landed.cost']
-        lc = LCost.create({
-            'date': self.date_done.date() if self.date_done else fields.Date.context_today(self),
-            'vendor_bill_id': bill.id if bill else False,
-            'account_journal_id': journal.id,
-            'picking_ids': [(6, 0, self.ids)],
-            'cost_lines': cost_line_vals,
-        })
         try:
+            lc.compute_landed_cost()
+            lc._secret_vat_reallocate_per_product(line_products)
             lc.button_validate()
         except UserError as e:
             (bill or self).message_post(body=_(
@@ -131,93 +150,38 @@ class StockPicking(models.Model):
             return self.env['stock.landed.cost']
         return lc
 
-    def _secret_vat_make_landed_cost(self, amount, account, bill=None):
-        """Create and validate the absorbed-VAT landed cost for this picking.
-
-        Booked Dr/Cr on the same Inventory Valuation account used by the
-        absorbed tax, so the general ledger nets to exactly Base + Tax while
-        the stock move value increases by the tax amount. Skips pickings
-        that already carry this landed cost (the receipt-validation path and
-        the bill-post path may both attempt creation).
-        """
-        self.ensure_one()
-        LCost = self.env['stock.landed.cost'].sudo()
-        journal = self._secret_vat_general_journal()
-        if not journal:
-            (bill or self).message_post(body=_(
-                "Absorbed VAT: no general journal found, landed cost not created."))
-            return self.env['stock.landed.cost']
-        lc_product = self.env['account.move']._secret_vat_get_lc_product()
-        existing = LCost.search([
-            ('picking_ids', 'in', self.ids),
-            ('cost_lines.product_id', '=', lc_product.id),
-            ('state', '!=', 'cancel'),
-        ])
-        if existing:
-            return existing
-        lc = LCost.create({
-            'date': self.date_done.date() if self.date_done else fields.Date.context_today(self),
-            'vendor_bill_id': bill.id if bill else False,
-            'account_journal_id': journal.id,
-            'picking_ids': [(6, 0, self.ids)],
-            'cost_lines': [(0, 0, {
-                'product_id': lc_product.id,
-                'name': _('Absorbed VAT - %s', bill.name if bill and bill.name else self.name),
-                'price_unit': amount,
-                'split_method': 'by_current_cost_price',
-                # Credit side booked on the same Inventory Valuation
-                # account used by the absorbed tax -> GL nets to zero;
-                # only the stock move value increases by this amount.
-                'account_id': account.id,
-            })],
-        })
-        try:
-            lc.button_validate()
-        except UserError as e:
-            (bill or self).message_post(body=_(
-                "Absorbed VAT: landed cost could not be validated for "
-                "%(picking)s: %(error)s", picking=self.name, error=e.args[0]))
-            lc.unlink()
-            return self.env['stock.landed.cost']
-        return lc
 
     def _secret_vat_topup_landed_cost(self):
-        """Bring this receipt's absorbed-VAT landed cost to the amount the
-        PO tax configuration calls for (used by the VDS/TDS repair action:
-        older versions also absorbed withholding taxes, so e.g. 10 was
-        capitalised instead of 15). Creates one adjustment landed cost for
-        the difference; no-op when already right."""
+        """Bring this receipt's absorbed-VAT landed cost to the per-product
+        amounts the PO tax configuration calls for.
+        Older versions split every cost line across ALL of the picking's moves
+        (blended rate), so the per-product allocation is recomputed here and
+        the difference — positive or negative — is posted as one targeted
+        adjustment landed cost.  Receipts that never got a landed cost get the
+        full amount.  No-op when every product already carries its exact VAT.
+        """
         self.ensure_one()
         lc_product = self.env['account.move']._secret_vat_get_lc_product()
+        desired = {}
         for _target, product_costs in self._secret_vat_receipt_costs().items():
-            total_amount = sum(amt for amt, _acct in product_costs.values())
-            account = next(iter(product_costs.values()))[1] if product_costs else False
-            existing = self.env['stock.landed.cost'].sudo().search([
-                ('picking_ids', 'in', self.ids), ('state', '=', 'done'),
-            ]).cost_lines.filtered(lambda cl: cl.product_id == lc_product)
-            diff = self.company_id.currency_id.round(total_amount - sum(existing.mapped('price_unit')))
-            if self.company_id.currency_id.is_zero(diff):
-                continue
-            journal = self._secret_vat_general_journal()
-            if not journal or not account:
-                continue
-            lc = self.env['stock.landed.cost'].sudo().create({
-                'date': fields.Date.context_today(self),
-                'account_journal_id': journal.id,
-                'picking_ids': [(6, 0, self.ids)],
-                'cost_lines': [(0, 0, {
-                    'product_id': lc_product.id,
-                    'name': _('Absorbed VAT adjustment - %s', self.name),
-                    'price_unit': diff,
-                    'split_method': 'by_current_cost_price',
-                    'account_id': account.id,
-                })],
-            })
-            try:
-                with self.env.cr.savepoint():
-                    lc.button_validate()
-            except UserError as e:
-                self.message_post(body=_(
-                    "Absorbed VAT: adjustment landed cost could not be validated: %s",
-                    e.args[0]))
-                lc.unlink()
+            desired.update(product_costs)
+        existing_lines = self.env['stock.landed.cost'].sudo().search([
+            ('picking_ids', 'in', self.ids),
+            ('state', '=', 'done'),
+        ]).valuation_adjustment_lines.filtered(
+            lambda l: l.cost_line_id.product_id == lc_product)
+        actual = {}
+        fallback_account = self.env['account.account']
+        for line in existing_lines:
+            actual.setdefault(line.move_id.product_id, 0.0)
+            actual[line.move_id.product_id] += line.additional_landed_cost
+            fallback_account |= line.cost_line_id.account_id
+        currency = self.company_id.currency_id
+        diffs = {}
+        for product in set(desired) | set(actual):
+            wanted, account = desired.get(product, (0.0, fallback_account[:1]))
+            diff = currency.round(wanted - actual.get(product, 0.0))
+            if not currency.is_zero(diff) and account:
+                diffs[product] = (diff, account)
+        if diffs:
+            self._secret_vat_make_landed_cost_per_product(diffs, adjustment=True)

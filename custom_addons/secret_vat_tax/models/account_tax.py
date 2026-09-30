@@ -51,12 +51,17 @@ class AccountTax(models.Model):
         Account = self.env['account.account'].sudo()
 
         def stock_account_for(company):
-            """The company's Inventory Valuation account: by code where the
-            chart stores one, else by name (branch companies' duplicated
+            """The company's Inventory Valuation account: the canonical
+            company setting first (COA re-imports left duplicate 'Inventory
+            Valuation' accounts, and picking by code alone can grab the wrong
+            one), then by code, then by name (branch companies' duplicated
             accounts may carry no code)."""
             # Only accounts Odoo allows for this company (own, or a parent's
             # for a branch): never another company's account.
             allowed = Account._check_company_domain(company)
+            acc = company.account_stock_valuation_id
+            if acc:
+                return acc
             acc = Account.with_company(company).search(allowed + [('code', '=', '105000')], limit=1)
             if not acc:
                 acc = Account.search(allowed + [('name', '=', 'Inventory Valuation')], limit=1)
