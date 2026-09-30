@@ -33,14 +33,12 @@ class AccountMove(models.Model):
         return res
 
     def _post(self, soft=True):
-        # Put the bill in its final (absorbed) shape while it is still a
-        # draft, so nothing has to touch posted journal items afterwards.
+        # Put the bill in its final shape (withholding tax lines stripped)
+        # while it is still a draft, so nothing has to touch posted journal
+        # items afterwards.
         self.filtered(lambda m: m.state == 'draft')._secret_vat_absorb_tax_lines()
         posted = super()._post(soft=soft)
         posted._secret_vat_absorb_tax_lines()
-        bills = posted.filtered(lambda m: m.move_type in ('in_invoice', 'in_refund')).sudo()
-        bills._secret_vat_create_tax_memo()
-        bills._secret_vat_create_landed_costs()
         return posted
 
     def button_cancel(self):
@@ -56,29 +54,22 @@ class AccountMove(models.Model):
         return res
 
     # ------------------------------------------------------------------
-    # Absorbed VAT -> merge tax into the product journal line
+    # Recoverable VAT -> strip withholding tax lines from vendor bills
     # ------------------------------------------------------------------
     def _secret_vat_absorb_tax_lines(self):
-        """Show Base + Tax as the product line's amount on the Inventory
-        Valuation account (the client wants to see '115.00' on the product
-        line) while the bill's journal total stays Base + Tax (115):
+        """Final shape of vendor bills under the recoverable-VAT policy.
 
-        * the product line's amount is set to price_subtotal + absorbed VAT
-          (100 -> 115). This is deterministic, so a line that an older
-          version got wrong (e.g. TDS absorbed too: 110) is corrected on
-          the next draft save / posting;
-        * the absorbed VAT tax lines are REMOVED from the bill (the amount
-          lives in the product line) — as are any withholding (TDS/VDS)
-          tax lines on vendor bills: withholding is booked by the linked
-          VDS/TDS entry, never by the bill itself;
-        * legacy '(absorbed)' contra lines from older versions are removed;
-        * the standard Tax Report (BD) keeps seeing base = 100 and tax = 15
-          through the memo entry created at posting time
-          (``_secret_vat_create_tax_memo``).
+        Purchase VAT is RECOVERABLE input VAT: the product lines keep their
+        net (untaxed) amount — so inventory is valued at the purchase price
+        and the PO unit cost matches the stock unit cost — and the VAT tax
+        lines stay on the VAT Input / Rebate account, feeding the standard
+        Tax Report (BD) through their tax tags.
 
-        Withholding taxes (TDS/VDS/AIT) are NEVER absorbed: they do not
-        change the inventory cost (worksheet: Inventory Dr 115 at GRN).
-        Idempotent.
+        Only withholding (TDS/VDS/AIT) tax lines are removed from vendor
+        bills: withholding is booked by the linked VDS/TDS settlement entry,
+        never by the bill itself. Legacy '(absorbed)' contra lines from
+        older versions are removed as well. The payable line is re-asserted
+        afterwards. Idempotent.
         """
         if self.env.context.get(ABSORB_CTX):
             return
@@ -88,45 +79,23 @@ class AccountMove(models.Model):
                     or bill.state != 'draft' and bill.state != 'posted'
                     or not bill.invoice_line_ids):
                 continue
-            # with_company: product accounts (and so the 'absorbed' test)
-            # must resolve in the bill's own company.
             bill = bill.with_company(bill.company_id).sudo()
-            if bill.state == 'posted' and not bill._secret_vat_needs_absorb():
-                continue  # never rewrite a posted bill that is already right
-            sign = 1.0 if bill.move_type == 'in_invoice' else -1.0
             comp_cur = bill.company_currency_id
-            absorbed_taxes = bill._secret_vat_absorbed_taxes()
-            # 1) Product lines: amount = untaxed + absorbed VAT.
-            for line in bill.invoice_line_ids.filtered(lambda l: l.display_type == 'product'):
-                target_cur, touch = bill._secret_vat_line_target(line, sign)
-                if not touch:
-                    continue
-                cur = line.currency_id or comp_cur
-                if cur.compare_amounts(line.amount_currency, target_cur) == 0:
-                    continue
-                if cur == comp_cur:
-                    balance = target_cur
-                else:
-                    rate = line.currency_rate or bill.invoice_currency_rate
-                    balance = comp_cur.round(target_cur / rate) if rate else target_cur
-                line.write({'amount_currency': target_cur, 'balance': balance})
-            # 2) Drop absorbed VAT tax lines, withholding tax lines of
-            #    vendor bills and legacy '(absorbed)' contra lines.
-            #    `dynamic_unlink` bypasses Odoo's tax-line deletion guard and
+            # 1) Drop withholding tax lines of vendor bills and legacy
+            #    '(absorbed)' contra lines.  `dynamic_unlink` bypasses
+            #    Odoo's tax-line deletion guard and
             #    `check_move_validity=False` the transient imbalance (the
             #    payable line is re-asserted below).
             to_delete = bill.line_ids.filtered(
-                lambda l: l.tax_line_id and (
-                    l.tax_line_id in absorbed_taxes
-                    or (l.tax_line_id.bd_is_withholding
-                        and (bill.state == 'draft' or bill.bd_wht_markers_only))))
+                lambda l: l.tax_line_id and l.tax_line_id.bd_is_withholding
+                and (bill.state == 'draft' or bill.bd_wht_markers_only))
             to_delete |= bill.line_ids.filtered(
                 lambda l: '(absorbed)' in (l.name or '') and not l.tax_line_id)
             if to_delete:
                 to_delete.with_context(
                     dynamic_unlink=True, check_move_validity=False,
                     force_delete=True).unlink()
-            # 3) Keep the payable line exact (draft auto-balancing can lag
+            # 2) Keep the payable line exact (draft auto-balancing can lag
             #    one step behind the edits above).
             others = bill.line_ids.filtered(
                 lambda l: l.account_id.account_type != 'liability_payable')
@@ -142,35 +111,6 @@ class AccountMove(models.Model):
                         'balance': target_bal,
                         'amount_currency': target_cur,
                     })
-
-    def _secret_vat_line_target(self, line, sign):
-        """(expected signed amount_currency, should_touch) of one product
-        line: price_subtotal + absorbed VAT. Only lines carrying an absorbed
-        tax or booked on the product's stock account are managed."""
-        absorbed = 0.0
-        for tax in line.tax_ids:
-            amount, _account = self._secret_vat_tax_absorbed_amount(tax, line)
-            absorbed += amount
-        cur = line.currency_id or self.company_currency_id
-        target = cur.round(sign * (line.price_subtotal + absorbed))
-        if absorbed:
-            return target, True
-        stock_accounts = self._secret_vat_stock_accounts(line)
-        return target, bool(stock_accounts and line.account_id in stock_accounts)
-
-    def _secret_vat_needs_absorb(self):
-        """True when a posted bill is not in the absorbed shape yet."""
-        self.ensure_one()
-        sign = 1.0 if self.move_type == 'in_invoice' else -1.0
-        absorbed_taxes = self._secret_vat_absorbed_taxes()
-        if self.line_ids.filtered(lambda l: l.tax_line_id in absorbed_taxes):
-            return True
-        for line in self.invoice_line_ids.filtered(lambda l: l.display_type == 'product'):
-            target, touch = self._secret_vat_line_target(line, sign)
-            cur = line.currency_id or self.company_currency_id
-            if touch and cur.compare_amounts(line.amount_currency, target):
-                return True
-        return False
 
     def _secret_vat_stock_accounts(self, line):
         """Stock valuation account(s) of the product of an invoice line."""
@@ -319,33 +259,128 @@ class AccountMove(models.Model):
             if memo.state != 'posted':
                 memo.action_post()
 
-    def _secret_vat_repair_absorbed_bills(self):
-        """One-shot migration of POSTED bills still in the pre-19.0.2
-        presentation (product line = untaxed amount, separate absorbed VAT
-        tax line) to the current one: merge the tax into the product line,
-        drop the absorbed tax lines, (re)create the memo entry and refresh
-        the stored VDS/TDS worksheet columns.
+    def _secret_vat_unabsorb_bills(self):
+        """One-shot migration of vendor bills saved in the legacy
+        'absorbed-VAT' presentation (product line = Base + Tax, VAT tax
+        line deleted) to the standard recoverable-VAT shape:
 
-        Payables and their payment reconciliations are untouched (the tax
-        line is on an expense/stock account, not the payable), so the bill
-        + its payments stay consistent; only 103006 'VAT Input / Rebate'
-        loses the tax debit, which is exactly the absorbed-cost intent.
-        Idempotent: bills without absorbed tax lines are skipped.
+        * product lines carry the net (untaxed) amount again — inventory is
+          valued at the purchase price;
+        * one tax line per (tax, repartition) is recreated on the tax's
+          repartition account (VAT Input / Rebate) with its base amount and
+          BD tax-report tags, so the standard Tax Report (BD) sees base 100
+          / tax 15;
+        * the payable line is untouched (Total is still Base + Tax, so
+          payments and reconciliations stay consistent);
+        * the obsolete '... - Absorbed VAT' memo entry is removed.
+
+        Works on draft and posted bills; idempotent.
         """
+        Line = self.env['account.move.line'].sudo()
         for bill in self.filtered(
-                lambda m: m.move_type in ('in_invoice', 'in_refund') and m.state == 'posted'):
+                lambda m: m.move_type in ('in_invoice', 'in_refund')
+                and m.state in ('draft', 'posted')):
             bill = bill.with_company(bill.company_id).sudo()
-            absorbed_taxes = bill._secret_vat_absorbed_taxes()
-            if not absorbed_taxes:
+            sign = 1.0 if bill.move_type == 'in_invoice' else -1.0
+            comp_cur = bill.company_currency_id
+            product_lines = bill.invoice_line_ids.filtered(lambda l: l.display_type == 'product')
+            existing_tax_lines = bill.line_ids.filtered('tax_line_id').mapped('tax_line_id')
+            tax_lines_to_create = {}  # (tax, repartition) -> [amount, base]
+            changed = False
+            for line in product_lines:
+                cur = line.currency_id or comp_cur
+                rate = line.currency_rate or bill.invoice_currency_rate
+                # 1) Product line back to the net amount.
+                target_cur = cur.round(sign * line.price_subtotal)
+                if cur.compare_amounts(line.amount_currency, target_cur):
+                    if cur == comp_cur:
+                        balance = target_cur
+                    else:
+                        balance = comp_cur.round(target_cur / rate) if rate else target_cur
+                    line.with_context(check_move_validity=False).write({
+                        'amount_currency': target_cur,
+                        'balance': balance,
+                    })
+                    changed = True
+                if bill.state == 'draft':
+                    # Draft bills: let Odoo's dynamic line sync rebuild the
+                    # standard tax lines (tax_ids is the sync trigger).
+                    continue
+                # 2) Posted bills: recreate the VAT tax lines that absorb
+                #    had deleted (sync does not run on posted moves).
+                for tax in line.tax_ids.filtered(
+                        lambda t: not t.bd_is_withholding and t.amount_type == 'percent'):
+                    if tax in existing_tax_lines:
+                        continue
+                    rep = tax.invoice_repartition_line_ids.filtered(
+                        lambda rl: rl.repartition_type == 'tax')[:1]
+                    if not rep or not rep.account_id:
+                        continue
+                    amount = cur.round(line.price_subtotal * tax.amount / 100)
+                    base = cur.round(line.price_subtotal)
+                    key = (tax.id, rep.id)
+                    entry = tax_lines_to_create.setdefault(
+                        key, [0.0, 0.0, tax, rep, cur, rate])
+                    entry[0] += amount
+                    entry[1] += base
+            if bill.state == 'draft':
+                for line in product_lines:
+                    if line.tax_ids:
+                        line.tax_ids = [(6, 0, line.tax_ids.ids)]
+                changed = True
+            if tax_lines_to_create:
+                # Tax lines in company currency (like Odoo generates them).
+                for _key, (amount, base, tax, rep, cur, rate) in tax_lines_to_create.items():
+                    balance = (comp_cur.round(sign * amount / rate) if (rate and cur != comp_cur)
+                               else sign * amount)
+                    tax_base = (comp_cur.round(sign * base / rate) if (rate and cur != comp_cur)
+                                else sign * base)
+                    tax_line = Line.with_context(check_move_validity=False).create({
+                        'move_id': bill.id,
+                        'account_id': rep.account_id.id,
+                        'name': tax.name,
+                        'partner_id': bill.partner_id.id,
+                        'tax_line_id': tax.id,
+                        'tax_repartition_line_id': rep.id,
+                        'tax_base_amount': tax_base,
+                        'tax_tag_ids': [(6, 0, rep.tag_ids.ids)],
+                    })
+                    # debit/credit/balance are computed fields in Odoo 19:
+                    # create the line bare and force the amounts via write().
+                    tax_line.with_context(check_move_validity=False).write({
+                        'debit': balance if sign > 0 else 0.0,
+                        'credit': -balance if sign < 0 else 0.0,
+                        'balance': balance,
+                        'amount_currency': sign * amount,
+                    })
+                    changed = True
+            if not changed:
                 continue
-            if not bill.line_ids.filtered(lambda l: l.tax_line_id in absorbed_taxes):
-                continue  # already migrated
-            bill._secret_vat_absorb_tax_lines()
-            bill._secret_vat_create_tax_memo()
+            # 3) Re-assert the single payable line (Total is unchanged:
+            #    product lines shrank, tax lines grew by the same amount).
+            others = bill.line_ids.filtered(
+                lambda l: l.account_id.account_type != 'liability_payable')
+            payable = bill.line_ids.filtered(
+                lambda l: l.account_id.account_type == 'liability_payable')
+            if len(payable) == 1:
+                payable.with_context(check_move_validity=False).write({
+                    'balance': -sum(others.mapped('balance')),
+                    'amount_currency': -sum(others.mapped('amount_currency')),
+                })
+            # 4) Drop the obsolete tax-report memo entry (the tax line now
+            #    carries the tags itself).  Its Dr/Cr lines may have been
+            #    auto-reconciled against each other, so unreconcile first.
+            memo = bill._secret_vat_tax_memo()
+            if memo:
+                memo.line_ids.remove_move_reconcile()
+                if memo.state == 'posted':
+                    memo.button_cancel()
+                memo.button_draft()
+                memo.unlink()
             bill._compute_bd_wht_amounts()
             bill.message_post(body=_(
-                "Migrated to the absorbed-VAT presentation: VAT merged into "
-                "the product line and the tax-report memo entry ensured."))
+                "Migrated to recoverable-VAT presentation: product lines back "
+                "to net amounts, VAT tax lines restored on the VAT Input account."))
 
     def _secret_vat_tax_absorbed_amount(self, tax, line):
         """(amount, account) the absorbed `tax` adds to one invoice line,

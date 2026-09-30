@@ -5,24 +5,12 @@ from odoo.exceptions import UserError
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
 
-    def _action_done(self):
-        # Odoo 19 base _action_done returns True (a bool), not a recordset.
-        result = super()._action_done()
-        # Create the absorbed-VAT landed cost right at receipt validation,
-        # from the PO tax configuration, so the stock value immediately
-        # reflects Base + Tax (115) instead of waiting for the vendor bill
-        # to be posted. Creation is deduplicated per picking, so the
-        # bill-post path never duplicates it.
-        # The landed cost is NOT reversed when the bill is posted because
-        # the bill's price_subtotal is always total_excluded_currency
-        # (without tax), so the landed cost is the only way to get the
-        # VAT into the stock move value.
-        receipts = self.filtered(
-            lambda p: p.picking_type_id.code == 'incoming' and p.move_ids.purchase_line_id)
-        for picking in receipts:
-            for _target, product_costs in picking._secret_vat_receipt_costs().items():
-                picking._secret_vat_make_landed_cost_per_product(product_costs)
-        return result
+    # No automatic landed cost at receipt: purchase VAT is recoverable
+    # input VAT (posted on the VAT Input / Rebate account by the vendor
+    # bill), so stock is always valued at the net purchase price and the
+    # stock unit cost matches the PO unit price.  The helpers below are
+    # kept for the 19.0.3.0.0 migration, which reverses the absorbed-VAT
+    # landed costs created by older versions.
 
     def _secret_vat_receipt_costs(self):
         """{picking: {product: (amount, account)}} of absorbed VAT for this receipt.
@@ -114,6 +102,12 @@ class StockPicking(models.Model):
             if existing:
                 return existing
         lc = LCost.create({
+            # The landed cost must live in the PICKING's company: its cost
+            # lines carry the stock-valuation account of that company, and
+            # check_company rejects a cross-company account (this happened
+            # for root-company pickings when the LC inherited the caller's
+            # company).
+            'company_id': self.company_id.id,
             'date': self.date_done.date() if self.date_done else fields.Date.context_today(self),
             'vendor_bill_id': bill.id if bill else False,
             'account_journal_id': journal.id,

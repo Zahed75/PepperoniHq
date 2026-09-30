@@ -25,8 +25,8 @@ class AccountTax(models.Model):
 
     def _secret_vat_setup_bd_tax_grids(self):
         """Attach BD tax-report tags to the VAT taxes and retro-tag journal
-        items, so the standard Tax Report (BD) shows the absorbed purchases
-        even though no tags existed before (taxes were imported from a
+        items, so the standard Tax Report (BD) shows the purchases even
+        though no tags existed before (taxes were imported from a
         spreadsheet, not from the l10n_bd chart template).
 
         Odoo 19 tag model: tag records carry NO sign in their name ('P_15
@@ -35,36 +35,35 @@ class AccountTax(models.Model):
         negative balances on the SAME tag. The report engine matches tags
         by (name, country) — anything else stays invisible to it.
 
-        The function also points every purchase-VAT tax repartition (all
-        rates: 5 / 7.5 / 10 / 15 %) at the Inventory Valuation account
-        (105000), so the absorbed-cost treatment the client expects
-        (product line = Base + Tax, stock valued at Base + Tax) applies
-        to every rate, not just 15 %. Without this, those taxes post to
-        'VAT Input / Rebate' and stay outside inventory.
-
-        This function also migrates the legacy signed tags ('+P_15 Base' /
-        '-P_15 Base') created by earlier versions of this module into the
-        sign-less model. Idempotent — safe to re-run.
+        Purchase VAT is RECOVERABLE input VAT: the tax repartition points at
+        the company's VAT Input / Rebate account (103006), never at the
+        inventory valuation account, so stock is always valued at the net
+        purchase price.  This function also migrates the legacy signed tags
+        ('+P_15 Base' / '-P_15 Base') created by earlier versions of this
+        module into the sign-less model. Idempotent — safe to re-run.
         """
         bd = self.env.ref('base.bd', raise_if_not_found=False)
         self._secret_vat_merge_legacy_signed_tags(bd)
         Account = self.env['account.account'].sudo()
 
-        def stock_account_for(company):
-            """The company's Inventory Valuation account: the canonical
-            company setting first (COA re-imports left duplicate 'Inventory
-            Valuation' accounts, and picking by code alone can grab the wrong
-            one), then by code, then by name (branch companies' duplicated
-            accounts may carry no code)."""
-            # Only accounts Odoo allows for this company (own, or a parent's
-            # for a branch): never another company's account.
-            allowed = Account._check_company_domain(company)
-            acc = company.account_stock_valuation_id
-            if acc:
-                return acc
-            acc = Account.with_company(company).search(allowed + [('code', '=', '105000')], limit=1)
+        def vat_input_account_for(company):
+            """The company's VAT Input / Rebate account: by code (103006)
+            where the chart stores one, else by name, walking the company
+            chain so branch companies use the parent's account."""
+            chain_ids = (company.parent_ids | company).ids
+            acc = False
+            for cid in chain_ids:
+                acc = Account.with_company(cid).search([
+                    ('code', '=', '103006'),
+                    ('company_ids', 'in', chain_ids),
+                ], limit=1, order='id')
+                if acc:
+                    break
             if not acc:
-                acc = Account.search(allowed + [('name', '=', 'Inventory Valuation')], limit=1)
+                acc = Account.search([
+                    ('name', 'ilike', 'VAT Input'),
+                    ('company_ids', 'in', chain_ids),
+                ], limit=1, order='id')
             return acc
         Tag = self.env['account.account.tag'].sudo()
         tag_cache = {}
@@ -90,20 +89,22 @@ class AccountTax(models.Model):
                 continue
             base_tag = get_tag(f'{code} Base')
             tax_tag = get_tag(f'{code} Tax')
-            # Purchase VAT: book the tax into Inventory Valuation (105000)
-            # so it is absorbed into stock value at every rate. Sales taxes
-            # and purchase withholding taxes keep their own accounts.
+            # Purchase VAT is recoverable input VAT: book the tax on the
+            # company's VAT Input / Rebate account at every rate, never on
+            # the inventory valuation account, so stock is valued at the net
+            # purchase price. Sales taxes and withholding taxes keep their
+            # own accounts.
             if code.startswith('P_'):
-                stock_account = stock_account_for(tax.company_id)
-                if stock_account:
+                vat_account = vat_input_account_for(tax.company_id)
+                if vat_account:
                     for repartition in tax.invoice_repartition_line_ids | tax.refund_repartition_line_ids:
                         if (repartition.repartition_type == 'tax'
-                                and repartition.account_id != stock_account):
+                                and repartition.account_id != vat_account):
                             # check_company: write from the tax's own company
                             rep = repartition.with_company(tax.company_id).sudo()
                             try:
                                 with self.env.cr.savepoint():
-                                    rep.account_id = stock_account
+                                    rep.account_id = vat_account
                             except Exception:  # noqa: BLE001 - never block install
                                 pass
             # Both invoice and refund repartition lines carry the SAME
