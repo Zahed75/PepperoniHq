@@ -1,7 +1,7 @@
 # Part of secret_vat_tax. See LICENSE file for full copyright and licensing details.
 {
     'name': 'BD VAT, VDS & TDS',
-    'version': '19.0.2.2.0',
+    'version': '19.0.2.3.0',
     'category': 'Accounting/Accounting',
     'summary': 'Absorbed purchase VAT, VDS & TDS withholding at bill settlement, and VAT / VDS / TDS registers (Bangladesh)',
     'description': """

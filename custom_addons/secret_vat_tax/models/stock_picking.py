@@ -13,6 +13,10 @@ class StockPicking(models.Model):
         # reflects Base + Tax (115) instead of waiting for the vendor bill
         # to be posted. Creation is deduplicated per picking, so the
         # bill-post path never duplicates it.
+        # The landed cost is NOT reversed when the bill is posted because
+        # the bill's price_subtotal is always total_excluded_currency
+        # (without tax), so the landed cost is the only way to get the
+        # VAT into the stock move value.
         receipts = self.filtered(
             lambda p: p.picking_type_id.code == 'incoming' and p.move_ids.purchase_line_id)
         for picking in receipts:

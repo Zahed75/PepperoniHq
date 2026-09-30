@@ -1,4 +1,8 @@
+import logging
+
 from odoo import _, models
+
+_logger = logging.getLogger(__name__)
 
 ABSORB_CTX = 'secret_vat_absorbing'
 
@@ -461,6 +465,13 @@ class AccountMove(models.Model):
         without double-counting in the GL: the landed cost is booked
         Dr/Cr on the same Inventory Valuation account the tax used, so the
         account total stays exactly Base + Tax.
+
+        IMPORTANT: The bill's price_subtotal on account.move.line is always
+        computed as total_excluded_currency (WITHOUT tax), even after the
+        absorb logic merges the VAT into amount_currency/balance.  This
+        means `_get_value_from_bill()` returns only the base price, NOT
+        Base + VAT.  The landed cost is therefore the ONLY way to get the
+        VAT into the stock move value, and it must NOT be reversed.
 
         Usually a no-op: receipt validation normally already created the
         landed cost from the PO data; creation is deduplicated per picking.
