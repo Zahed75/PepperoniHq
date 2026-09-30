@@ -303,7 +303,10 @@ class ResCompany(models.Model):
             ar_acc = self._get_chain_account(company, "102001", "asset_receivable")
             ap_acc = self._get_chain_account(company, "201001", "liability_payable")
             if not ar_acc or not ap_acc:
-                _logger.warning(
+                # Info level: this helper also runs from a recurring cron, and
+                # companies without a chart of accounts (test/demo) are a
+                # legitimate, persistent state — not a build warning.
+                _logger.info(
                     "No AR/AP account found for company %s; partner defaults skipped.",
                     company.name,
                 )
