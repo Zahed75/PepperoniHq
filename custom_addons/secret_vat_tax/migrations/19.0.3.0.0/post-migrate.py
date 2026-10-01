@@ -103,6 +103,8 @@ def migrate(cr, version):
     for bill in bills:
         try:
             with env.cr.savepoint():
+                if not hasattr(bill, '_secret_vat_unabsorb_bills'):
+                    continue  # 19.0.4.0.0 code: nothing to un-absorb anymore
                 before = len(bill.line_ids)
                 bill._secret_vat_unabsorb_bills()
                 if len(bill.line_ids) != before:

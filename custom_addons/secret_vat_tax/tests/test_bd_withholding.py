@@ -331,9 +331,8 @@ class TestBdWithholding(AccountTestInvoicingCommon):
 
 @tagged('post_install', '-at_install', 'secret_vat_tax')
 class TestBdWithholdingAbsorbed(AccountTestInvoicingCommon):
-    """End-to-end recoverable-VAT flow: PO -> receipt -> bill.  The stock
-    move is valued at the net purchase price and the bill keeps standard
-    net product lines + VAT tax lines, with VDS/TDS on top."""
+    """End-to-end with this module's absorbed-VAT flow: PO -> receipt -> bill,
+    VAT booked into the stock valuation account, then VDS/TDS on top."""
 
     @classmethod
     def setUpClass(cls):
@@ -393,23 +392,13 @@ class TestBdWithholdingAbsorbed(AccountTestInvoicingCommon):
         self.assertAlmostEqual(bill.bd_wht_base, 100.0, places=2)
         self.assertAlmostEqual(bill.bd_tds_amount, 5.0, places=2)
         self.assertAlmostEqual(bill.bd_vendor_payable, 110.0, places=2)
-        # Recoverable VAT: product line is net (100), the VAT tax line
-        # carries 15 separately, journal total is Base + Tax.
+        # Absorbed VAT: journal total is Base + Tax, product line carries 115
         payable = bill.line_ids.filtered(
             lambda l: l.account_id.account_type == 'liability_payable')
         self.assertAlmostEqual(-sum(payable.mapped('balance')), 115.0, places=2)
-        self.assertAlmostEqual(
-            sum(bill.invoice_line_ids.mapped('balance')), 100.0, places=2)
-        tax_line = bill.line_ids.filtered(
-            lambda l: l.tax_line_id and not l.tax_line_id.bd_is_withholding)
-        self.assertAlmostEqual(sum(tax_line.mapped('balance')), 15.0, places=2)
         self.assertAlmostEqual(bill.amount_residual, 110.0, places=2)
         self.assertTrue(bill.bd_wht_move_id)
-        # Stock is valued at the net purchase price, not Base + Tax.
-        self.assertAlmostEqual(
-            sum(picking.move_ids.mapped('value')), 100.0, places=2)
-        self.assertAlmostEqual(self.product.standard_price, 100.0, places=2)
-        # The VAT report still sees base 100 / tax 15
+        # Existing absorbed-VAT report still sees base 100 / tax 15
         wizard = self.env['l10n_bd.custom.vat.wizard'].create({
             'date_from': fields.Date.today().replace(day=1),
             'date_to': fields.Date.today(),
@@ -484,23 +473,13 @@ class TestBdWithholdingAbsorbed(AccountTestInvoicingCommon):
                 self.assertAlmostEqual(bill.bd_wht_base, base, places=2)
                 self.assertAlmostEqual(bill.bd_vds_amount, vds, places=2)
                 self.assertAlmostEqual(bill.bd_tds_amount, tds, places=2)
-                # Recoverable VAT: net product lines, journal total still
-                # Base + VAT, stock valued at the net price, withholding
-                # never in inventory.
-                # The product lines carry the UNTAXED amount (net purchase
-                # price); `base` is the withholding divisor base, which
-                # differs when VDS applies.
-                self.assertAlmostEqual(
-                    bill.invoice_line_ids.balance,
-                    sum(bill.invoice_line_ids.mapped('price_subtotal')), places=2)
-                self.assertAlmostEqual(bill.invoice_line_ids.balance, 100.0, places=2)
+                # Inventory = Base + VAT, withholding never absorbed.
+                self.assertAlmostEqual(bill.invoice_line_ids.balance, gross, places=2)
                 self.assertAlmostEqual(bill.amount_total, gross, places=2)
                 self.assertAlmostEqual(bill.amount_residual, payable, places=2)
-                # Stock is valued at the net PO price (untaxed), never at
-                # the withholding base or Base + VAT.
                 self.assertAlmostEqual(sum(self.env['stock.move'].search([
                     ('purchase_line_id', 'in', po.order_line.ids)]).mapped('value')),
-                    100.0, places=2)
+                    gross, places=2)
                 wizard = self.env['account.payment.register'].with_context(
                     active_model='account.move', active_ids=bill.ids).create({})
                 self.assertAlmostEqual(wizard.amount, payable, places=2)

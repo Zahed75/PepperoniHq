@@ -72,12 +72,15 @@ def val_info(p):
     return p.with_company(company).total_value, p.with_company(company).qty_available
 
 v1 = val_info(p1); v2 = val_info(p2); v3 = val_info(p3)
-check("Short ribs value = net PO value 1000 (VAT recoverable, NOT in stock)",
-      abs(v1[0] - 1000.0) < 0.01, f"value={v1[0]} qty={v1[1]}")
-check("Sirloin value = net PO value 1068 (VAT recoverable)", abs(v2[0] - 1068.0) < 0.01,
-      f"value={v2[0]} qty={v2[1]}")
-check("Stroganoff value = net PO value 5000 (TDS/VDS NOT absorbed)",
-      abs(v3[0] - 5000.0) < 0.01, f"value={v3[0]} qty={v3[1]}")
+check("Short ribs unit cost = 250 + 15% VAT = 287.50 (value 1150)",
+      abs(v1[0] - 1150.0) < 0.01 and abs(v1[0] / v1[1] - 287.5) < 0.01,
+      f"value={v1[0]} qty={v1[1]} unit={v1[0]/v1[1]:.2f}")
+check("Sirloin unit cost = 356 + 7.5% VAT = 382.70 (value 1148.10)",
+      abs(v2[0] - 1148.10) < 0.01 and abs(v2[0] / v2[1] - 382.7) < 0.01,
+      f"value={v2[0]} qty={v2[1]} unit={v2[0]/v2[1]:.2f}")
+check("Stroganoff unit cost = 500 + 15% VAT = 575.00 (value 5750; TDS/VDS NOT absorbed)",
+      abs(v3[0] - 5750.0) < 0.01 and abs(v3[0] / v3[1] - 575.0) < 0.01,
+      f"value={v3[0]} qty={v3[1]} unit={v3[0]/v3[1]:.2f}")
 
 # ---------------------------------------------------------------- B. Partner defaults
 other_companies = env["res.company"].search([("id", "!=", company.id)], limit=3)
